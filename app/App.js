@@ -20,6 +20,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
 import * as Sharing from 'expo-sharing';
 import { supabase } from './supabase';
+import { AdBanner, maybeShowInterstitial } from './ads';
 
 const WARRANTY_CATEGORIES = ['Tümü', 'Beyaz Eşya', 'Elektronik', 'Araç', 'Ev Bakım', 'Sigorta'];
 const BILL_CATEGORIES = ['Elektrik', 'Doğalgaz', 'Su', 'İnternet', 'Telefon', 'Aidat', 'Abonelik', 'Diğer'];
@@ -196,7 +197,7 @@ export default function App() {
   // Oturum state'leri
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [authMode, setAuthMode] = useState('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
@@ -618,6 +619,7 @@ export default function App() {
       scheduleWarrantyReminders(cleanTitle, endDate);
       setSavingRecord(false);
       setAddModalVisible(false);
+      maybeShowInterstitial();
     } else if (activeTab === 'bills') {
       const amt = parseFloat(bAmount.replace(',', '.'));
       const day = parseInt(bDueDay, 10);
@@ -648,6 +650,7 @@ export default function App() {
       }
       setEditingBillId(null);
       setAddModalVisible(false);
+      maybeShowInterstitial();
     } else {
       const monthly = parseFloat(iMonthly.replace(',', '.'));
       const total = parseInt(iTotal, 10);
@@ -667,6 +670,7 @@ export default function App() {
         ...prev,
       ]);
       setAddModalVisible(false);
+      maybeShowInterstitial();
     }
   }
 
@@ -1171,10 +1175,8 @@ export default function App() {
           </>
         )}
 
-        {/* AdMob Banner Alanı */}
-        <View style={styles.adPlaceholder}>
-          <Text style={styles.adPlaceholderText}>AdMob Banner Alanı</Text>
-        </View>
+        {/* Gerçek Google AdMob Banner Reklamı */}
+        <AdBanner />
       </View>
 
       {/* HESAP MODALI (Çıkış Yap + Hesabımı Sil) */}
@@ -1712,16 +1714,13 @@ const styles = StyleSheet.create({
   },
   smallDeleteText: { fontSize: 12, fontWeight: '700', color: '#DC2626' },
 
-  emptyText: { textAlign: 'center', color: '#64748B', marginTop: 32, fontSize: 14, paddingHorizontal: 16 },
-  adPlaceholder: {
-    height: 50,
-    backgroundColor: '#E2E8F0',
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
+  emptyText: {
+    textAlign: 'center',
+    color: '#64748B',
+    marginTop: 32,
+    fontSize: 14,
+    paddingHorizontal: 16,
   },
-  adPlaceholderText: { fontSize: 12, color: '#64748B', fontWeight: '600' },
 
   modalOverlay: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.5)', justifyContent: 'center' },
   modalScroll: { flexGrow: 1, justifyContent: 'center', padding: 16 },
