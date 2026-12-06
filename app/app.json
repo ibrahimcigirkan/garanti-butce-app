@@ -21,7 +21,13 @@
           "cameraPermission": "Fatura ve garanti belgesi fotoğrafı çekmek için kamera izni gereklidir."
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-1557813503228961~3346703583"
+        }
+      ]
     ],
     "extra": {
       "eas": {
