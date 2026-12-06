@@ -13,13 +13,13 @@ import {
   StatusBar,
   Platform,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
 import * as Sharing from 'expo-sharing';
-
-const STORAGE_KEY = '@garanti_butce_v1_data';
+import { supabase } from './supabase';
 
 const WARRANTY_CATEGORIES = ['Tümü', 'Beyaz Eşya', 'Elektronik', 'Araç', 'Ev Bakım', 'Sigorta'];
 const BILL_CATEGORIES = ['Elektrik', 'Doğalgaz', 'Su', 'İnternet', 'Telefon', 'Aidat', 'Abonelik', 'Diğer'];
@@ -36,7 +36,6 @@ const MONTH_NAMES_TR = [
   'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
 ];
 
-// Uygulama açıkken de bildirimlerin görünmesi için
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
@@ -123,7 +122,25 @@ function getWarrantyStatus(days) {
   return { bg: '#DCFCE7', text: '#15803D', badge: `${days} gün kaldı` };
 }
 
-// --- Otomatik Yerel Bildirim Planlama ---
+function reviveWarranties(list) {
+  return (list || []).map((w) => ({
+    ...w,
+    startDate: new Date(w.startDate),
+    endDate: new Date(w.endDate),
+  }));
+}
+
+function translateAuthError(msg) {
+  if (!msg) return 'Bir hata oluştu, lütfen tekrar deneyin.';
+  const lower = msg.toLowerCase();
+  if (lower.includes('invalid login credentials')) return 'E-posta veya şifre hatalı.';
+  if (lower.includes('already registered')) return 'Bu e-posta ile zaten bir hesap var.';
+  if (lower.includes('email not confirmed')) return 'Giriş yapmadan önce e-postana gelen onay bağlantısına tıkla.';
+  if (lower.includes('password')) return 'Şifre en az 6 karakter olmalıdır.';
+  return msg;
+}
+
+// --- Otomatik Yerel Bildirimler ---
 async function setupNotifications() {
   try {
     if (Platform.OS === 'android') {
@@ -159,129 +176,53 @@ async function scheduleWarrantyReminders(title, endDate) {
   } catch (e) {}
 }
 
-// --- Başlangıç Örnek Verileri ---
-function getDefaultData() {
-  const now = new Date();
-  const prevMonth1 = getMonthKey(addMonths(now, -1));
-
-  return {
-    warranties: [
-      {
-        id: 'w1',
-        title: 'Kombi Yıllık Bakımı',
-        category: 'Ev Bakım',
-        startDate: addDays(now, -360),
-        endDate: addDays(now, 5),
-        durationLabel: '1 Yıl',
-        note: 'Yetkili servis randevusu alınacak.',
-        photoUri: null,
-      },
-      {
-        id: 'w2',
-        title: 'Araç Muayenesi',
-        category: 'Araç',
-        startDate: addDays(now, -710),
-        endDate: addDays(now, 20),
-        durationLabel: '2 Yıl',
-        note: 'Egzoz ölçümü unutulmasın.',
-        photoUri: null,
-      },
-    ],
-    bills: [
-      { id: 'b1', title: 'Ev İnterneti', category: 'İnternet', amount: 499, dueDay: 15, paid: false },
-      { id: 'b2', title: 'Elektrik Faturası', category: 'Elektrik', amount: 850, dueDay: 20, paid: false },
-    ],
-    billHistory: [
-      {
-        id: 'h1',
-        billId: 'b1',
-        monthKey: prevMonth1,
-        title: 'Ev İnterneti',
-        category: 'İnternet',
-        amount: 499,
-        paidDate: '14.' + prevMonth1.split('-')[1] + '.' + prevMonth1.split('-')[0],
-      },
-      {
-        id: 'h2',
-        billId: 'b2',
-        monthKey: prevMonth1,
-        title: 'Elektrik Faturası',
-        category: 'Elektrik',
-        amount: 780,
-        paidDate: '19.' + prevMonth1.split('-')[1] + '.' + prevMonth1.split('-')[0],
-      },
-    ],
-    installments: [
-      { id: 'i1', title: 'Cep Telefonu (Kredi Kartı)', monthlyAmount: 3250, totalCount: 6, paidCount: 4 },
-    ],
-  };
+// --- Belge Fotoğrafını Supabase Bulutuna Yükleme ---
+async function uploadDocumentPhoto(userId, localUri) {
+  try {
+    const response = await fetch(localUri);
+    const arrayBuffer = await response.arrayBuffer();
+    const filePath = `${userId}/${Date.now()}.jpg`;
+    const { error } = await supabase.storage
+      .from('belgeler')
+      .upload(filePath, arrayBuffer, { contentType: 'image/jpeg', upsert: true });
+    if (error) return null;
+    return filePath;
+  } catch (e) {
+    return null;
+  }
 }
 
 export default function App() {
-  const [isLoaded, setIsLoaded] = useState(false);
+  // Oturum state'leri
+  const [session, setSession] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [authInfo, setAuthInfo] = useState('');
+
+  // Uygulama verileri
+  const [isSynced, setIsSynced] = useState(false);
+  const [syncText, setSyncText] = useState('Yükleniyor...');
   const [activeTab, setActiveTab] = useState('warranty');
   const [billSubTab, setBillSubTab] = useState('current');
 
-  // Veriler
   const [warranties, setWarranties] = useState([]);
   const [bills, setBills] = useState([]);
   const [billHistory, setBillHistory] = useState([]);
   const [installments, setInstallments] = useState([]);
 
-  // İlk açılışta cihaz hafızasından verileri yükle & bildirim izni al
-  useEffect(() => {
-    setupNotifications();
-    (async () => {
-      try {
-        const raw = await AsyncStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          setWarranties(
-            (parsed.warranties || []).map((w) => ({
-              ...w,
-              startDate: new Date(w.startDate),
-              endDate: new Date(w.endDate),
-            }))
-          );
-          setBills(parsed.bills || []);
-          setBillHistory(parsed.billHistory || []);
-          setInstallments(parsed.installments || []);
-        } else {
-          const def = getDefaultData();
-          setWarranties(def.warranties);
-          setBills(def.bills);
-          setBillHistory(def.billHistory);
-          setInstallments(def.installments);
-        }
-      } catch (e) {
-        const def = getDefaultData();
-        setWarranties(def.warranties);
-        setBills(def.bills);
-        setBillHistory(def.billHistory);
-        setInstallments(def.installments);
-      } finally {
-        setIsLoaded(true);
-      }
-    })();
-  }, []);
-
-  // Her değişiklikte cihaz hafızasına otomatik kaydet
-  useEffect(() => {
-    if (!isLoaded) return;
-    AsyncStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ warranties, bills, billHistory, installments })
-    ).catch(() => {});
-  }, [isLoaded, warranties, bills, billHistory, installments]);
-
-  // Garanti filtreleri
+  // Filtreler & Modallar
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Tümü');
-
-  // Modallar
   const [addModalVisible, setAddModalVisible] = useState(false);
+  const [accountModalVisible, setAccountModalVisible] = useState(false);
   const [selectedWarranty, setSelectedWarranty] = useState(null);
+  const [detailPhotoUrl, setDetailPhotoUrl] = useState(null);
   const [editingBillId, setEditingBillId] = useState(null);
+  const [savingRecord, setSavingRecord] = useState(false);
   const [errorText, setErrorText] = useState('');
 
   // Garanti formu
@@ -303,6 +244,199 @@ export default function App() {
   const [iMonthly, setIMonthly] = useState('');
   const [iTotal, setITotal] = useState('6');
   const [iPaid, setIPaid] = useState('0');
+
+  // 1. Oturum kontrolü
+  useEffect(() => {
+    setupNotifications();
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session || null);
+      setAuthLoading(false);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession || null);
+      if (!nextSession) {
+        setIsSynced(false);
+        setWarranties([]);
+        setBills([]);
+        setBillHistory([]);
+        setInstallments([]);
+      }
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  // 2. Giriş yapılınca yerel önbellek + Supabase bulut verisini yükle
+  useEffect(() => {
+    if (!session || !session.user) return;
+    const userId = session.user.id;
+    const localKey = `@garanti_butce_${userId}`;
+    let cancelled = false;
+
+    (async () => {
+      setIsSynced(false);
+      setSyncText('Bulut verileri yükleniyor...');
+      try {
+        const localRaw = await AsyncStorage.getItem(localKey);
+        if (localRaw && !cancelled) {
+          const parsed = JSON.parse(localRaw);
+          setWarranties(reviveWarranties(parsed.warranties));
+          setBills(parsed.bills || []);
+          setBillHistory(parsed.billHistory || []);
+          setInstallments(parsed.installments || []);
+        }
+
+        const { data, error } = await supabase
+          .from('user_data')
+          .select('warranties, bills, bill_history, installments')
+          .eq('user_id', userId)
+          .maybeSingle();
+
+        if (!cancelled && !error && data) {
+          setWarranties(reviveWarranties(data.warranties));
+          setBills(data.bills || []);
+          setBillHistory(data.bill_history || []);
+          setInstallments(data.installments || []);
+        }
+        if (!cancelled) setSyncText('Bulut yedekleme aktif');
+      } catch (e) {
+        if (!cancelled) setSyncText('Çevrimdışı mod (cihaz hafızası)');
+      } finally {
+        if (!cancelled) setIsSynced(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [session]);
+
+  // 3. Her değişiklikte hem cihaza hem Supabase bulutuna otomatik kaydet
+  useEffect(() => {
+    if (!isSynced || !session || !session.user) return;
+    const userId = session.user.id;
+    const localKey = `@garanti_butce_${userId}`;
+
+    AsyncStorage.setItem(
+      localKey,
+      JSON.stringify({ warranties, bills, billHistory, installments })
+    ).catch(() => {});
+
+    supabase
+      .from('user_data')
+      .upsert({
+        user_id: userId,
+        warranties,
+        bills,
+        bill_history: billHistory,
+        installments,
+        updated_at: new Date().toISOString(),
+      })
+      .then(({ error }) => {
+        setSyncText(error ? 'Çevrimdışı (cihaza kaydedildi)' : 'Buluta yedeklendi');
+      })
+      .catch(() => {});
+  }, [isSynced, session, warranties, bills, billHistory, installments]);
+
+  // 4. Garanti detayı açıldığında buluttaki belge fotoğrafı için güvenli link üret
+  useEffect(() => {
+    let active = true;
+    if (!selectedWarranty) {
+      setDetailPhotoUrl(null);
+      return;
+    }
+    if (selectedWarranty.photoPath) {
+      supabase.storage
+        .from('belgeler')
+        .createSignedUrl(selectedWarranty.photoPath, 3600)
+        .then(({ data }) => {
+          if (!active) return;
+          setDetailPhotoUrl(data?.signedUrl || selectedWarranty.photoUri || null);
+        })
+        .catch(() => {
+          if (active) setDetailPhotoUrl(selectedWarranty.photoUri || null);
+        });
+    } else {
+      setDetailPhotoUrl(selectedWarranty.photoUri || null);
+    }
+    return () => {
+      active = false;
+    };
+  }, [selectedWarranty]);
+
+  // --- Giriş / Kayıt / Hesap İşlemleri ---
+  async function handleAuthSubmit() {
+    setAuthError('');
+    setAuthInfo('');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      return setAuthError('Geçerli bir e-posta adresi girin.');
+    }
+    if (password.length < 6) {
+      return setAuthError('Şifre en az 6 karakter olmalıdır.');
+    }
+
+    setAuthBusy(true);
+    try {
+      if (authMode === 'login') {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password,
+        });
+        if (error) setAuthError(translateAuthError(error.message));
+      } else {
+        const { data, error } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password,
+        });
+        if (error) {
+          setAuthError(translateAuthError(error.message));
+        } else if (!data.session) {
+          setAuthInfo(
+            'Kayıt başarılı! E-posta adresine gelen onay bağlantısına tıkladıktan sonra giriş yapabilirsin.'
+          );
+          setAuthMode('login');
+        }
+      }
+    } catch (e) {
+      setAuthError('Bağlantı hatası. İnternetini kontrol edip tekrar dene.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleSignOut() {
+    setAccountModalVisible(false);
+    await supabase.auth.signOut();
+  }
+
+  function confirmDeleteAccount() {
+    Alert.alert(
+      'Hesabını Sil',
+      'Hesabın ve buluttaki tüm garanti, fatura ve taksit kayıtların kalıcı olarak silinecek. Emin misin?',
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        {
+          text: 'Kalıcı Olarak Sil',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const userId = session?.user?.id;
+              const { error } = await supabase.rpc('delete_my_account');
+              if (error) {
+                Alert.alert('Hata', 'Hesap silinemedi: ' + error.message);
+                return;
+              }
+              if (userId) await AsyncStorage.removeItem(`@garanti_butce_${userId}`);
+              setAccountModalVisible(false);
+              await supabase.auth.signOut();
+            } catch (e) {
+              Alert.alert('Hata', 'İşlem sırasında bir sorun oluştu.');
+            }
+          },
+        },
+      ]
+    );
+  }
 
   // --- Hesaplamalar ---
   const filteredWarranties = useMemo(() => {
@@ -363,7 +497,7 @@ export default function App() {
     return { monthlyLoad, totalRemaining };
   }, [installments]);
 
-  // --- Gerçek Kamera & Galeri ---
+  // --- Kamera / Galeri / Paylaş ---
   async function pickFromGallery() {
     try {
       setErrorText('');
@@ -374,7 +508,7 @@ export default function App() {
       }
       const res = await ImagePicker.launchImageLibraryAsync({
         allowsEditing: false,
-        quality: 0.7,
+        quality: 0.65,
       });
       if (!res.canceled && res.assets && res.assets.length > 0) {
         setWPhotoUri(res.assets[0].uri);
@@ -394,7 +528,7 @@ export default function App() {
       }
       const res = await ImagePicker.launchCameraAsync({
         allowsEditing: false,
-        quality: 0.7,
+        quality: 0.65,
       });
       if (!res.canceled && res.assets && res.assets.length > 0) {
         setWPhotoUri(res.assets[0].uri);
@@ -461,6 +595,12 @@ export default function App() {
       const durObj = DURATIONS.find((d) => d.months === wMonths);
       const cleanTitle = wTitle.trim();
 
+      setSavingRecord(true);
+      let uploadedPath = null;
+      if (wPhotoUri && session?.user?.id) {
+        uploadedPath = await uploadDocumentPhoto(session.user.id, wPhotoUri);
+      }
+
       setWarranties((prev) => [
         {
           id: 'w_' + Date.now(),
@@ -471,10 +611,12 @@ export default function App() {
           durationLabel: durObj ? durObj.label : `${wMonths} Ay`,
           note: wNote.trim(),
           photoUri: wPhotoUri,
+          photoPath: uploadedPath,
         },
         ...prev,
       ]);
       scheduleWarrantyReminders(cleanTitle, endDate);
+      setSavingRecord(false);
       setAddModalVisible(false);
     } else if (activeTab === 'bills') {
       const amt = parseFloat(bAmount.replace(',', '.'));
@@ -528,7 +670,7 @@ export default function App() {
     }
   }
 
-  // --- Aksiyonlar ---
+  // --- Liste Aksiyonları ---
   function toggleBillPaid(bill) {
     const currentMonth = getMonthKey(new Date());
     const nextPaid = !bill.paid;
@@ -581,9 +723,100 @@ export default function App() {
     setInstallments((prev) => prev.filter((inst) => inst.id !== id));
   }
 
-  function deleteWarranty(id) {
-    setWarranties((prev) => prev.filter((w) => w.id !== id));
+  function deleteWarranty(item) {
+    if (item.photoPath) {
+      supabase.storage.from('belgeler').remove([item.photoPath]).catch(() => {});
+    }
+    setWarranties((prev) => prev.filter((w) => w.id !== item.id));
     setSelectedWarranty(null);
+  }
+
+  // --- Yükleniyor Ekranı ---
+  if (authLoading) {
+    return (
+      <SafeAreaView style={[styles.safe, styles.centerBox]}>
+        <ActivityIndicator size="large" color="#2563EB" />
+      </SafeAreaView>
+    );
+  }
+
+  // --- GİRİŞ YAP / KAYIT OL EKRANI ---
+  if (!session) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <StatusBar barStyle="dark-content" backgroundColor="#F8FAFC" />
+        <ScrollView contentContainerStyle={styles.authContainer}>
+          <View style={styles.authCard}>
+            <Text style={styles.authBrand}>Garanti & Bütçe</Text>
+            <Text style={styles.authSub}>
+              Garantilerin, faturaların ve taksitlerin bulutta güvende. Telefon değiştirsen de
+              verilerin kaybolmaz.
+            </Text>
+
+            <View style={styles.tabBar}>
+              <TouchableOpacity
+                style={[styles.tabBtn, authMode === 'login' && styles.tabBtnActive]}
+                onPress={() => {
+                  setAuthMode('login');
+                  setAuthError('');
+                }}
+              >
+                <Text style={[styles.tabText, authMode === 'login' && styles.tabTextActive]}>
+                  Giriş Yap
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.tabBtn, authMode === 'register' && styles.tabBtnActive]}
+                onPress={() => {
+                  setAuthMode('register');
+                  setAuthError('');
+                }}
+              >
+                <Text style={[styles.tabText, authMode === 'register' && styles.tabTextActive]}>
+                  Kayıt Ol
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.label}>E-posta Adresi</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="ornek@mail.com"
+              autoCapitalize="none"
+              keyboardType="email-address"
+              value={email}
+              onChangeText={setEmail}
+            />
+
+            <Text style={styles.label}>Şifre (En az 6 karakter)</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="••••••"
+              secureTextEntry
+              value={password}
+              onChangeText={setPassword}
+            />
+
+            {authError ? <Text style={styles.errorText}>{authError}</Text> : null}
+            {authInfo ? <Text style={styles.infoText}>{authInfo}</Text> : null}
+
+            <TouchableOpacity
+              style={[styles.authSubmitBtn, authBusy && { opacity: 0.7 }]}
+              onPress={handleAuthSubmit}
+              disabled={authBusy}
+            >
+              {authBusy ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.authSubmitText}>
+                  {authMode === 'login' ? 'Giriş Yap' : 'Ücretsiz Hesap Oluştur'}
+                </Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
   }
 
   // --- Kartlar ---
@@ -607,7 +840,7 @@ export default function App() {
           <Text style={styles.cardNote} numberOfLines={1}>
             {item.note || 'Not yok'}
           </Text>
-          {item.photoUri ? <Text style={styles.docTag}>Belge Var</Text> : null}
+          {item.photoPath || item.photoUri ? <Text style={styles.docTag}>Belge Var</Text> : null}
         </View>
       </TouchableOpacity>
     );
@@ -727,16 +960,26 @@ export default function App() {
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="dark-content" backgroundColor="#F8FAFC" />
       <View style={styles.container}>
+        {/* Üst Başlık + Hesap + Ekle */}
         <View style={styles.header}>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={styles.appTitle}>Garanti & Bütçe</Text>
-            <Text style={styles.appSubtitle}>Belgeler, faturalar ve taksitler</Text>
+            <Text style={styles.appSubtitle}>{syncText}</Text>
           </View>
-          <TouchableOpacity style={styles.addBtn} onPress={openAddModal}>
-            <Text style={styles.addBtnText}>+ Ekle</Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <TouchableOpacity
+              style={styles.accountBtn}
+              onPress={() => setAccountModalVisible(true)}
+            >
+              <Text style={styles.accountBtnText}>Hesap</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.addBtn} onPress={openAddModal}>
+              <Text style={styles.addBtnText}>+ Ekle</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
+        {/* 3 Ana Sekme */}
         <View style={styles.tabBar}>
           <TouchableOpacity
             style={[styles.tabBtn, activeTab === 'warranty' && styles.tabBtnActive]}
@@ -813,7 +1056,11 @@ export default function App() {
               keyExtractor={(item) => item.id}
               renderItem={renderWarranty}
               contentContainerStyle={{ paddingBottom: 16 }}
-              ListEmptyComponent={<Text style={styles.emptyText}>Kayıt bulunamadı.</Text>}
+              ListEmptyComponent={
+                <Text style={styles.emptyText}>
+                  Henüz garanti kaydı yok. Sağ üstteki "+ Ekle" ile ilk ürününü ekle.
+                </Text>
+              }
             />
           </>
         )}
@@ -872,7 +1119,11 @@ export default function App() {
                   keyExtractor={(item) => item.id}
                   renderItem={renderBill}
                   contentContainerStyle={{ paddingBottom: 16 }}
-                  ListEmptyComponent={<Text style={styles.emptyText}>Henüz fatura eklenmedi.</Text>}
+                  ListEmptyComponent={
+                    <Text style={styles.emptyText}>
+                      Henüz fatura eklenmedi. "+ Ekle" ile elektrik, internet vb. ekleyebilirsin.
+                    </Text>
+                  }
                 />
               </>
             ) : (
@@ -911,16 +1162,46 @@ export default function App() {
               keyExtractor={(item) => item.id}
               renderItem={renderInstallment}
               contentContainerStyle={{ paddingBottom: 16 }}
-              ListEmptyComponent={<Text style={styles.emptyText}>Aktif taksit bulunmuyor.</Text>}
+              ListEmptyComponent={
+                <Text style={styles.emptyText}>
+                  Aktif taksit bulunmuyor. "+ Ekle" ile taksitli alışverişlerini takip edebilirsin.
+                </Text>
+              }
             />
           </>
         )}
 
-        {/* AdMob Banner Alanı (Sonraki adımda gerçek AdMob bağlanacak) */}
+        {/* AdMob Banner Alanı */}
         <View style={styles.adPlaceholder}>
           <Text style={styles.adPlaceholderText}>AdMob Banner Alanı</Text>
         </View>
       </View>
+
+      {/* HESAP MODALI (Çıkış Yap + Hesabımı Sil) */}
+      <Modal visible={accountModalVisible} animationType="fade" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { margin: 16 }]}>
+            <Text style={styles.modalTitle}>Hesap Bilgileri</Text>
+            <Text style={styles.detailRow}>E-posta: {session.user.email}</Text>
+            <Text style={styles.detailRow}>Durum: {syncText}</Text>
+
+            <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut}>
+              <Text style={styles.signOutText}>Çıkış Yap</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.deleteAccountBtn} onPress={confirmDeleteAccount}>
+              <Text style={styles.deleteAccountText}>Hesabımı ve Verilerimi Kalıcı Sil</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.actionBtn, styles.cancelBtn, { marginTop: 10 }]}
+              onPress={() => setAccountModalVisible(false)}
+            >
+              <Text style={styles.cancelBtnText}>Kapat</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       {/* EKLEME / DÜZENLEME MODALI */}
       <Modal visible={addModalVisible} animationType="slide" transparent>
@@ -1111,8 +1392,16 @@ export default function App() {
                 >
                   <Text style={styles.cancelBtnText}>Vazgeç</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={[styles.actionBtn, styles.saveBtn]} onPress={handleSave}>
-                  <Text style={styles.saveBtnText}>Kaydet</Text>
+                <TouchableOpacity
+                  style={[styles.actionBtn, styles.saveBtn]}
+                  onPress={handleSave}
+                  disabled={savingRecord}
+                >
+                  {savingRecord ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.saveBtnText}>Kaydet</Text>
+                  )}
                 </TouchableOpacity>
               </View>
             </View>
@@ -1141,20 +1430,22 @@ export default function App() {
                   <Text style={styles.detailRow}>Not: {selectedWarranty.note}</Text>
                 ) : null}
 
-                {selectedWarranty.photoUri ? (
+                {detailPhotoUrl ? (
                   <View style={{ marginTop: 10 }}>
                     <Text style={styles.label}>Ekli Fatura / Garanti Belgesi</Text>
                     <Image
-                      source={{ uri: selectedWarranty.photoUri }}
+                      source={{ uri: detailPhotoUrl }}
                       style={styles.detailImg}
                       resizeMode="contain"
                     />
-                    <TouchableOpacity
-                      style={styles.shareDocBtn}
-                      onPress={() => shareWarrantyDoc(selectedWarranty.photoUri)}
-                    >
-                      <Text style={styles.shareDocText}>Belgeyi Paylaş (WhatsApp / Mail)</Text>
-                    </TouchableOpacity>
+                    {selectedWarranty.photoUri ? (
+                      <TouchableOpacity
+                        style={styles.shareDocBtn}
+                        onPress={() => shareWarrantyDoc(selectedWarranty.photoUri)}
+                      >
+                        <Text style={styles.shareDocText}>Belgeyi Paylaş (WhatsApp / Mail)</Text>
+                      </TouchableOpacity>
+                    ) : null}
                   </View>
                 ) : (
                   <Text style={styles.noPhotoText}>Bu kayda henüz belge fotoğrafı eklenmemiş.</Text>
@@ -1163,7 +1454,7 @@ export default function App() {
                 <View style={styles.modalActions}>
                   <TouchableOpacity
                     style={[styles.actionBtn, styles.deleteBtn]}
-                    onPress={() => deleteWarranty(selectedWarranty.id)}
+                    onPress={() => deleteWarranty(selectedWarranty)}
                   >
                     <Text style={styles.deleteBtnText}>Kaydı Sil</Text>
                   </TouchableOpacity>
@@ -1189,6 +1480,33 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
     paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
   },
+  centerBox: { justifyContent: 'center', alignItems: 'center' },
+  authContainer: { flexGrow: 1, justifyContent: 'center', padding: 20 },
+  authCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  authBrand: { fontSize: 24, fontWeight: '700', color: '#0F172A', textAlign: 'center' },
+  authSub: {
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
+    marginTop: 6,
+    marginBottom: 16,
+  },
+  authSubmitBtn: {
+    backgroundColor: '#2563EB',
+    paddingVertical: 13,
+    borderRadius: 10,
+    alignItems: 'center',
+    marginTop: 16,
+  },
+  authSubmitText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  infoText: { color: '#15803D', fontSize: 12, marginTop: 8, fontWeight: '600' },
+
   container: { flex: 1, paddingHorizontal: 16, paddingTop: 12 },
   header: {
     flexDirection: 'row',
@@ -1196,15 +1514,39 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 12,
   },
-  appTitle: { fontSize: 22, fontWeight: '700', color: '#0F172A' },
-  appSubtitle: { fontSize: 13, color: '#64748B', marginTop: 2 },
-  addBtn: {
-    backgroundColor: '#2563EB',
-    paddingHorizontal: 16,
+  appTitle: { fontSize: 20, fontWeight: '700', color: '#0F172A' },
+  appSubtitle: { fontSize: 11, color: '#64748B', marginTop: 2 },
+  accountBtn: {
+    backgroundColor: '#E2E8F0',
+    paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 10,
   },
-  addBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  accountBtnText: { color: '#334155', fontWeight: '700', fontSize: 13 },
+  addBtn: {
+    backgroundColor: '#2563EB',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  addBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
+
+  signOutBtn: {
+    backgroundColor: '#EFF6FF',
+    paddingVertical: 11,
+    borderRadius: 10,
+    alignItems: 'center',
+    marginTop: 12,
+  },
+  signOutText: { color: '#1D4ED8', fontWeight: '700', fontSize: 14 },
+  deleteAccountBtn: {
+    backgroundColor: '#FEE2E2',
+    paddingVertical: 11,
+    borderRadius: 10,
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  deleteAccountText: { color: '#DC2626', fontWeight: '700', fontSize: 13 },
 
   tabBar: {
     flexDirection: 'row',
@@ -1370,7 +1712,7 @@ const styles = StyleSheet.create({
   },
   smallDeleteText: { fontSize: 12, fontWeight: '700', color: '#DC2626' },
 
-  emptyText: { textAlign: 'center', color: '#64748B', marginTop: 32, fontSize: 14 },
+  emptyText: { textAlign: 'center', color: '#64748B', marginTop: 32, fontSize: 14, paddingHorizontal: 16 },
   adPlaceholder: {
     height: 50,
     backgroundColor: '#E2E8F0',
