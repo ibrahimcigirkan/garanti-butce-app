@@ -1627,7 +1627,7 @@ export default function App() {
   // --- Ana Ekran ---
   return (
     <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
+      <StatusBar barStyle="light-content" backgroundColor="#1E3A8A" translucent />
       <View style={styles.container}>
         {/* Uzun Lacivert-Mavi Üst Banner */}
         <View style={styles.heroBanner}>
@@ -1991,11 +1991,13 @@ export default function App() {
                 onPress={() => setActiveTab(tabItem.key)}
               >
                 <View style={[styles.bottomNavIndicator, active && styles.bottomNavIndicatorOn]} />
-                <Ionicons
-                  name={active ? tabItem.icon : `${tabItem.icon}-outline`}
-                  size={22}
-                  color={active ? '#2563EB' : '#64748B'}
-                />
+                <View style={[styles.bottomNavIconWrap, active && styles.bottomNavIconWrapActive]}>
+                  <Ionicons
+                    name={active ? tabItem.icon : `${tabItem.icon}-outline`}
+                    size={21}
+                    color={active ? '#FFFFFF' : '#CBD5E1'}
+                  />
+                </View>
                 <Text style={[styles.bottomNavText, active && styles.bottomNavTextActive]}>
                   {tabItem.label}
                 </Text>
@@ -2461,8 +2463,8 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     padding: 20,
-    paddingTop: 42,
-    paddingBottom: 28,
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 36) + 28 : 42,
+    paddingBottom: Platform.OS === 'android' ? 56 : 28,
   },
   authHero: { alignItems: 'center', marginBottom: 24 },
   authLogoBadge: {
@@ -2553,8 +2555,8 @@ const styles = StyleSheet.create({
   heroBanner: {
     backgroundColor: '#1E3A8A',
     paddingHorizontal: 18,
-    paddingTop: Platform.OS === 'android' ? 14 : 10,
-    paddingBottom: 18,
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 36) + 20 : 14,
+    paddingBottom: 20,
     borderBottomLeftRadius: 24,
     borderBottomRightRadius: 24,
     overflow: 'hidden',
@@ -2788,18 +2790,30 @@ const styles = StyleSheet.create({
   // --- Bottom Nav (5 Tabs) ---
   bottomNav: {
     flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    borderTopWidth: 1,
-    borderTopColor: '#CBD5E1',
-    paddingBottom: Platform.OS === 'ios' ? 8 : 6,
-    paddingTop: 2,
-    elevation: 10,
+    backgroundColor: '#0F172A',
+    borderTopWidth: 1.5,
+    borderTopColor: '#1E3A8A',
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    paddingBottom: Platform.OS === 'ios' ? 16 : 54,
+    paddingTop: 6,
+    paddingHorizontal: 4,
+    elevation: 14,
   },
-  bottomNavItem: { flex: 1, alignItems: 'center', paddingVertical: 4 },
-  bottomNavIndicator: { width: 28, height: 3, borderRadius: 2, backgroundColor: 'transparent', marginBottom: 4 },
-  bottomNavIndicatorOn: { backgroundColor: '#2563EB' },
-  bottomNavText: { fontSize: 10, fontWeight: '700', color: '#64748B', marginTop: 2 },
-  bottomNavTextActive: { color: '#2563EB' },
+  bottomNavItem: { flex: 1, alignItems: 'center', paddingVertical: 2 },
+  bottomNavIndicator: { width: 26, height: 3, borderRadius: 2, backgroundColor: 'transparent', marginBottom: 4 },
+  bottomNavIndicatorOn: { backgroundColor: '#38BDF8' },
+  bottomNavIconWrap: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 12,
+    backgroundColor: 'transparent',
+  },
+  bottomNavIconWrapActive: {
+    backgroundColor: '#2563EB',
+  },
+  bottomNavText: { fontSize: 10, fontWeight: '700', color: '#CBD5E1', marginTop: 2 },
+  bottomNavTextActive: { color: '#FFFFFF', fontWeight: '800' },
 
   // --- Account Tab ---
   accountMenuRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14 },
