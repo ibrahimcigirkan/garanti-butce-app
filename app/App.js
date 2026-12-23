@@ -14,16 +14,61 @@ import {
   Platform,
   Alert,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
 import * as Sharing from 'expo-sharing';
+import * as Print from 'expo-print';
+import { Ionicons } from '@expo/vector-icons';
 import { supabase } from './supabase';
 import { AdBanner, maybeShowInterstitial } from './ads';
 
+const PRIVACY_URL = 'https://ibrahimcigirkan.github.io/garanti-butce-gizlilik/';
+
+const CURRENCIES = [
+  { code: 'TRY', symbol: '₺', label: 'TL (₺)' },
+  { code: 'USD', symbol: '$', label: 'USD ($)' },
+  { code: 'EUR', symbol: '€', label: 'EUR (€)' },
+  { code: 'GBP', symbol: '£', label: 'GBP (£)' },
+];
+
 const WARRANTY_CATEGORIES = ['Tümü', 'Beyaz Eşya', 'Elektronik', 'Araç', 'Ev Bakım', 'Sigorta'];
+
+const WARRANTY_ICON_MAP = {
+  'Beyaz Eşya': { icon: 'cube-outline', color: '#2563EB', bg: '#DBEAFE' },
+  Elektronik: { icon: 'phone-portrait-outline', color: '#7C3AED', bg: '#EDE9FE' },
+  Araç: { icon: 'car-outline', color: '#0891B2', bg: '#CFFAFE' },
+  'Ev Bakım': { icon: 'home-outline', color: '#D97706', bg: '#FEF3C7' },
+  Sigorta: { icon: 'shield-checkmark-outline', color: '#059669', bg: '#D1FAE5' },
+};
+
 const BILL_CATEGORIES = ['Elektrik', 'Doğalgaz', 'Su', 'İnternet', 'Telefon', 'Aidat', 'Abonelik', 'Diğer'];
+
+const BILL_ICON_MAP = {
+  Elektrik: { icon: 'flash', color: '#D97706', bg: '#FEF3C7' },
+  Doğalgaz: { icon: 'flame', color: '#EA580C', bg: '#FFEDD5' },
+  Su: { icon: 'water', color: '#0284C7', bg: '#E0F2FE' },
+  İnternet: { icon: 'wifi', color: '#2563EB', bg: '#DBEAFE' },
+  Telefon: { icon: 'call', color: '#4F46E5', bg: '#E0E7FF' },
+  Aidat: { icon: 'business', color: '#0D9488', bg: '#CCFBF1' },
+  Abonelik: { icon: 'repeat', color: '#9333EA', bg: '#F3E8FF' },
+  Diğer: { icon: 'receipt', color: '#475569', bg: '#E2E8F0' },
+};
+
+const SUB_CATEGORIES = ['Video', 'Müzik', 'Bulut', 'Oyun', 'Eğitim', 'Alışveriş', 'Haber', 'Diğer'];
+
+const SUB_ICON_MAP = {
+  Video: { icon: 'play-circle', color: '#DC2626', bg: '#FEE2E2' },
+  Müzik: { icon: 'musical-notes', color: '#16A34A', bg: '#DCFCE7' },
+  Bulut: { icon: 'cloud', color: '#2563EB', bg: '#DBEAFE' },
+  Oyun: { icon: 'game-controller', color: '#7C3AED', bg: '#EDE9FE' },
+  Eğitim: { icon: 'school', color: '#D97706', bg: '#FEF3C7' },
+  Alışveriş: { icon: 'bag-handle', color: '#EA580C', bg: '#FFEDD5' },
+  Haber: { icon: 'newspaper', color: '#0D9488', bg: '#CCFBF1' },
+  Diğer: { icon: 'apps', color: '#475569', bg: '#E2E8F0' },
+};
 
 const DURATIONS = [
   { label: '6 Ay', months: 6 },
@@ -32,10 +77,70 @@ const DURATIONS = [
   { label: '3 Yıl', months: 36 },
 ];
 
+const REMINDER_HOURS = ['09:00', '10:00', '12:00', '15:00', '18:00', '20:00', '21:00'];
+
 const MONTH_NAMES_TR = [
   'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
   'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
 ];
+const MONTH_NAMES_EN = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+const WEEKDAYS_TR = ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'];
+
+const I18N = {
+  tr: {
+    appName: 'Garanti & Bütçe',
+    appSubCloud: 'Bulut yedekleme aktif',
+    appSubGuest: 'Misafir mod (yalnızca bu cihaz)',
+    add: 'Ekle',
+    tabs: {
+      warranty: 'Garanti',
+      bills: 'Faturalar',
+      subs: 'Abonelik',
+      installments: 'Taksitler',
+      account: 'Hesabım',
+    },
+    emptyWarrantyTitle: 'Henüz garanti kaydı yok',
+    emptyWarrantySub: 'Ürünlerinin fatura ve garanti tarihlerini ekleyerek süresi dolmadan bildirim al.',
+    emptyWarrantyBtn: 'İlk Garantini Ekle',
+    emptyBillTitle: 'Aylık fatura eklenmedi',
+    emptyBillSub: 'Elektrik, doğalgaz, internet ve aidatlarını takvimle takip edip geciktirmeden öde.',
+    emptyBillBtn: 'İlk Faturanı Ekle',
+    emptySubTitle: 'Henüz abonelik yok',
+    emptySubSub: 'Video, müzik, bulut ve oyun aboneliklerini tek yerde görüp yenileme günlerini takip et.',
+    emptySubBtn: 'İlk Aboneliğini Ekle',
+    emptyInstTitle: 'Aktif taksit bulunmuyor',
+    emptyInstSub: 'Taksitli alışverişlerini ekleyip kalan borcunu ve ilerlemeni anında gör.',
+    emptyInstBtn: 'İlk Taksitini Ekle',
+  },
+  en: {
+    appName: 'Warranty & Budget',
+    appSubCloud: 'Cloud backup active',
+    appSubGuest: 'Guest mode (this device only)',
+    add: 'Add',
+    tabs: {
+      warranty: 'Warranty',
+      bills: 'Bills',
+      subs: 'Subs',
+      installments: 'Plans',
+      account: 'Account',
+    },
+    emptyWarrantyTitle: 'No warranty records yet',
+    emptyWarrantySub: 'Add receipts and warranties to get notified before they expire.',
+    emptyWarrantyBtn: 'Add First Warranty',
+    emptyBillTitle: 'No monthly bills yet',
+    emptyBillSub: 'Track utilities and recurring bills with calendar reminders.',
+    emptyBillBtn: 'Add First Bill',
+    emptySubTitle: 'No subscriptions yet',
+    emptySubSub: 'Keep video, music, cloud, and gaming subscriptions in one place.',
+    emptySubBtn: 'Add First Subscription',
+    emptyInstTitle: 'No installment plans yet',
+    emptyInstSub: 'Track monthly payments, progress, and remaining balances.',
+    emptyInstBtn: 'Add First Plan',
+  },
+};
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -53,24 +158,6 @@ function formatDateTR(date) {
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const y = date.getFullYear();
   return `${d}.${m}.${y}`;
-}
-
-function parseDateTR(str) {
-  const parts = str.trim().split('.');
-  if (parts.length !== 3) return null;
-  const d = parseInt(parts[0], 10);
-  const m = parseInt(parts[1], 10) - 1;
-  const y = parseInt(parts[2], 10);
-  const date = new Date(y, m, d);
-  if (
-    isNaN(date.getTime()) ||
-    date.getDate() !== d ||
-    date.getMonth() !== m ||
-    date.getFullYear() !== y
-  ) {
-    return null;
-  }
-  return date;
 }
 
 function addMonths(date, months) {
@@ -99,28 +186,24 @@ function getMonthKey(date = new Date()) {
   return `${y}-${m}`;
 }
 
-function formatMonthKeyTR(key) {
+function formatMonthKeyTR(key, lang = 'tr') {
   const [y, m] = key.split('-');
   const idx = parseInt(m, 10) - 1;
-  return `${MONTH_NAMES_TR[idx] || m} ${y}`;
-}
-
-function formatMoney(num) {
-  const val = Number(num) || 0;
-  return `${val.toLocaleString('tr-TR')} ₺`;
+  const names = lang === 'en' ? MONTH_NAMES_EN : MONTH_NAMES_TR;
+  return `${names[idx] || m} ${y}`;
 }
 
 function getWarrantyStatus(days) {
   if (days < 0) {
-    return { bg: '#FEE2E2', text: '#B91C1C', badge: `Süresi ${Math.abs(days)} gün geçti` };
+    return { bg: '#FEE2E2', text: '#B91C1C', border: '#DC2626', badge: `Süresi ${Math.abs(days)} gün geçti` };
   }
   if (days <= 7) {
-    return { bg: '#FEE2E2', text: '#DC2626', badge: days === 0 ? 'Bugün son gün!' : `Son ${days} gün` };
+    return { bg: '#FEE2E2', text: '#DC2626', border: '#DC2626', badge: days === 0 ? 'Bugün son gün!' : `Son ${days} gün` };
   }
   if (days <= 30) {
-    return { bg: '#FEF3C7', text: '#B45309', badge: `${days} gün kaldı` };
+    return { bg: '#FEF3C7', text: '#B45309', border: '#D97706', badge: `${days} gün kaldı` };
   }
-  return { bg: '#DCFCE7', text: '#15803D', badge: `${days} gün kaldı` };
+  return { bg: '#DCFCE7', text: '#15803D', border: '#16A34A', badge: `${days} gün kaldı` };
 }
 
 function reviveWarranties(list) {
@@ -141,7 +224,22 @@ function translateAuthError(msg) {
   return msg;
 }
 
-// --- Otomatik Yerel Bildirimler ---
+function parseHourMinute(hm) {
+  const [h, m] = (hm || '10:00').split(':').map((n) => parseInt(n, 10));
+  return { hour: isNaN(h) ? 10 : h, minute: isNaN(m) ? 0 : m };
+}
+
+function getNextMonthlyDate(dayOfMonth, hour, minute) {
+  const now = new Date();
+  const safeDay = Math.min(Math.max(1, dayOfMonth), 28);
+  let target = new Date(now.getFullYear(), now.getMonth(), safeDay, hour, minute, 0, 0);
+  if (target <= now) {
+    target = new Date(now.getFullYear(), now.getMonth() + 1, safeDay, hour, minute, 0, 0);
+  }
+  return target;
+}
+
+// --- Yerel Bildirimler ---
 async function setupNotifications() {
   try {
     if (Platform.OS === 'android') {
@@ -154,8 +252,9 @@ async function setupNotifications() {
   } catch (e) {}
 }
 
-async function scheduleWarrantyReminders(title, endDate) {
+async function scheduleWarrantyReminders(title, endDate, hourStr) {
   try {
+    const { hour, minute } = parseHourMinute(hourStr);
     const now = new Date();
     const offsets = [
       { daysBefore: 30, text: 'garanti/bakım süresinin dolmasına 30 gün kaldı.' },
@@ -163,7 +262,7 @@ async function scheduleWarrantyReminders(title, endDate) {
     ];
     for (const item of offsets) {
       const triggerDate = addDays(endDate, -item.daysBefore);
-      triggerDate.setHours(10, 0, 0, 0);
+      triggerDate.setHours(hour, minute, 0, 0);
       if (triggerDate > now) {
         await Notifications.scheduleNotificationAsync({
           content: {
@@ -177,7 +276,21 @@ async function scheduleWarrantyReminders(title, endDate) {
   } catch (e) {}
 }
 
-// --- Belge Fotoğrafını Supabase Bulutuna Yükleme ---
+async function schedulePaymentReminder(title, dayOfMonth, hourStr, kindLabel = 'ödeme') {
+  try {
+    const { hour, minute } = parseHourMinute(hourStr);
+    const triggerDate = getNextMonthlyDate(dayOfMonth, hour, minute);
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: `Hatırlatma: ${title}`,
+        body: `${title} için ${kindLabel} günü geldi!`,
+      },
+      trigger: { type: 'date', date: triggerDate },
+    });
+  } catch (e) {}
+}
+
+// --- Supabase Belge Yükleme ---
 async function uploadDocumentPhoto(userId, localUri) {
   try {
     const response = await fetch(localUri);
@@ -193,9 +306,181 @@ async function uploadDocumentPhoto(userId, localUri) {
   }
 }
 
+// --- Basit, Şık Türkçe Takvim Bileşeni ---
+function CalendarModal({ visible, initialDate, title, onClose, onSelectDate }) {
+  const baseDate = initialDate instanceof Date && !isNaN(initialDate.getTime()) ? initialDate : new Date();
+  const [viewYear, setViewYear] = useState(baseDate.getFullYear());
+  const [viewMonth, setViewMonth] = useState(baseDate.getMonth());
+
+  useEffect(() => {
+    if (visible) {
+      const d = initialDate instanceof Date && !isNaN(initialDate.getTime()) ? initialDate : new Date();
+      setViewYear(d.getFullYear());
+      setViewMonth(d.getMonth());
+    }
+  }, [visible, initialDate]);
+
+  const firstDayJS = new Date(viewYear, viewMonth, 1).getDay(); // 0=Sun
+  const leadingEmpty = (firstDayJS + 6) % 7; // Monday start
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+
+  const cells = [];
+  for (let i = 0; i < leadingEmpty; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+
+  function prevMonth() {
+    if (viewMonth === 0) {
+      setViewYear(viewYear - 1);
+      setViewMonth(11);
+    } else {
+      setViewMonth(viewMonth - 1);
+    }
+  }
+
+  function nextMonth() {
+    if (viewMonth === 11) {
+      setViewYear(viewYear + 1);
+      setViewMonth(0);
+    } else {
+      setViewMonth(viewMonth + 1);
+    }
+  }
+
+  const today = new Date();
+  const selDay = baseDate.getDate();
+  const selMonth = baseDate.getMonth();
+  const selYear = baseDate.getFullYear();
+
+  return (
+    <Modal visible={visible} transparent animationType="fade">
+      <View style={styles.calOverlay}>
+        <View style={styles.calCard}>
+          <View style={styles.calHeader}>
+            <Text style={styles.calModalTitle}>{title || 'Tarih Seç'}</Text>
+            <TouchableOpacity onPress={onClose}>
+              <Ionicons name="close-circle" size={26} color="#64748B" />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.calNav}>
+            <TouchableOpacity style={styles.calNavBtn} onPress={prevMonth}>
+              <Ionicons name="chevron-back" size={20} color="#1E3A8A" />
+            </TouchableOpacity>
+            <Text style={styles.calMonthText}>
+              {MONTH_NAMES_TR[viewMonth]} {viewYear}
+            </Text>
+            <TouchableOpacity style={styles.calNavBtn} onPress={nextMonth}>
+              <Ionicons name="chevron-forward" size={20} color="#1E3A8A" />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.calWeekRow}>
+            {WEEKDAYS_TR.map((wd) => (
+              <Text key={wd} style={styles.calWeekText}>
+                {wd}
+              </Text>
+            ))}
+          </View>
+
+          <View style={styles.calGrid}>
+            {cells.map((day, idx) => {
+              if (!day) return <View key={`empty_${idx}`} style={styles.calCell} />;
+              const isSelected = day === selDay && viewMonth === selMonth && viewYear === selYear;
+              const isToday =
+                day === today.getDate() && viewMonth === today.getMonth() && viewYear === today.getFullYear();
+              return (
+                <TouchableOpacity
+                  key={`day_${day}`}
+                  style={[
+                    styles.calCell,
+                    isToday && !isSelected && styles.calCellToday,
+                    isSelected && styles.calCellSelected,
+                  ]}
+                  onPress={() => {
+                    onSelectDate(new Date(viewYear, viewMonth, day));
+                    onClose();
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.calCellText,
+                      isToday && !isSelected && { color: '#2563EB', fontWeight: '700' },
+                      isSelected && { color: '#FFFFFF', fontWeight: '700' },
+                    ]}
+                  >
+                    {day}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+// --- Hatırlatıcı Seçici Bileşeni ---
+function ReminderSelector({ enabled, setEnabled, hour, setHour, label }) {
+  return (
+    <View style={styles.reminderBox}>
+      <Text style={styles.label}>{label || 'Hatırlatıcı'}</Text>
+      <View style={styles.reminderToggleRow}>
+        <TouchableOpacity
+          style={[styles.reminderToggleBtn, enabled && styles.reminderToggleActive]}
+          onPress={() => setEnabled(true)}
+        >
+          <Ionicons
+            name="notifications-outline"
+            size={16}
+            color={enabled ? '#FFFFFF' : '#475569'}
+          />
+          <Text style={[styles.reminderToggleText, enabled && { color: '#FFFFFF' }]}>
+            Hatırlatıcı Kur
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.reminderToggleBtn, !enabled && styles.reminderToggleOff]}
+          onPress={() => setEnabled(false)}
+        >
+          <Ionicons
+            name="notifications-off-outline"
+            size={16}
+            color={!enabled ? '#DC2626' : '#475569'}
+          />
+          <Text style={[styles.reminderToggleText, !enabled && { color: '#DC2626' }]}>
+            İstemiyorum
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {enabled && (
+        <View style={{ marginTop: 10 }}>
+          <Text style={styles.reminderSubLabel}>Bildirim Saati:</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6 }}>
+            {REMINDER_HOURS.map((h) => {
+              const active = hour === h;
+              return (
+                <TouchableOpacity
+                  key={h}
+                  style={[styles.hourChip, active && styles.hourChipActive]}
+                  onPress={() => setHour(h)}
+                >
+                  <Text style={[styles.hourChipText, active && { color: '#FFFFFF' }]}>{h}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
+    </View>
+  );
+}
+
 export default function App() {
-  // Oturum state'leri
+  // Oturum & Misafir mode
   const [session, setSession] = useState(null);
+  const [guestMode, setGuestMode] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState('login');
   const [email, setEmail] = useState('');
@@ -204,14 +489,26 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [authInfo, setAuthInfo] = useState('');
 
+  // Dil & Para Birimi
+  const [lang, setLang] = useState('tr');
+  const [currencyCode, setCurrencyCode] = useState('TRY');
+  const t = I18N[lang] || I18N.tr;
+  const currencyObj = CURRENCIES.find((c) => c.code === currencyCode) || CURRENCIES[0];
+
+  function formatMoney(num) {
+    const val = Number(num) || 0;
+    return `${val.toLocaleString(lang === 'en' ? 'en-US' : 'tr-TR')} ${currencyObj.symbol}`;
+  }
+
   // Uygulama verileri
   const [isSynced, setIsSynced] = useState(false);
   const [syncText, setSyncText] = useState('Yükleniyor...');
-  const [activeTab, setActiveTab] = useState('warranty');
+  const [activeTab, setActiveTab] = useState('warranty'); // warranty | bills | subs | installments | account
   const [billSubTab, setBillSubTab] = useState('current');
 
   const [warranties, setWarranties] = useState([]);
   const [bills, setBills] = useState([]);
+  const [subscriptions, setSubscriptions] = useState([]);
   const [billHistory, setBillHistory] = useState([]);
   const [installments, setInstallments] = useState([]);
 
@@ -219,88 +516,133 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Tümü');
   const [addModalVisible, setAddModalVisible] = useState(false);
-  const [accountModalVisible, setAccountModalVisible] = useState(false);
   const [selectedWarranty, setSelectedWarranty] = useState(null);
   const [detailPhotoUrl, setDetailPhotoUrl] = useState(null);
   const [editingBillId, setEditingBillId] = useState(null);
   const [savingRecord, setSavingRecord] = useState(false);
   const [errorText, setErrorText] = useState('');
 
+  // Takvim Modalı
+  const [calendarConfig, setCalendarConfig] = useState({ visible: false, target: 'bill' });
+
   // Garanti formu
   const [wTitle, setWTitle] = useState('');
   const [wCategory, setWCategory] = useState('Beyaz Eşya');
-  const [wStartText, setWStartText] = useState(formatDateTR(new Date()));
+  const [wStartDate, setWStartDate] = useState(new Date());
   const [wMonths, setWMonths] = useState(24);
   const [wNote, setWNote] = useState('');
   const [wPhotoUri, setWPhotoUri] = useState(null);
+  const [wRemindOn, setWRemindOn] = useState(true);
+  const [wRemindHour, setWRemindHour] = useState('10:00');
 
   // Fatura formu
   const [bTitle, setBTitle] = useState('');
   const [bCategory, setBCategory] = useState('Elektrik');
   const [bAmount, setBAmount] = useState('');
-  const [bDueDay, setBDueDay] = useState('15');
+  const [bDueDate, setBDueDate] = useState(new Date());
+  const [bRemindOn, setBRemindOn] = useState(true);
+  const [bRemindHour, setBRemindHour] = useState('10:00');
+
+  // Abonelik formu
+  const [sTitle, setSTitle] = useState('');
+  const [sCategory, setSCategory] = useState('Video');
+  const [sAmount, setSAmount] = useState('');
+  const [sCycle, setSCycle] = useState('monthly'); // monthly | yearly
+  const [sRenewDate, setSRenewDate] = useState(new Date());
+  const [sRemindOn, setSRemindOn] = useState(true);
+  const [sRemindHour, setSRemindHour] = useState('10:00');
 
   // Taksit formu
   const [iTitle, setITitle] = useState('');
   const [iMonthly, setIMonthly] = useState('');
   const [iTotal, setITotal] = useState('6');
   const [iPaid, setIPaid] = useState('0');
+  const [iDueDate, setIDueDate] = useState(new Date());
+  const [iRemindOn, setIRemindOn] = useState(true);
+  const [iRemindHour, setIRemindHour] = useState('10:00');
 
-  // 1. Oturum kontrolü
+  const isLoggedIn = !!(session && session.user);
+  const storageKey = isLoggedIn ? `@garanti_butce_${session.user.id}` : '@garanti_butce_guest';
+  const subsStorageKey = isLoggedIn ? `@garanti_butce_subs_${session.user.id}` : '@garanti_butce_subs_guest';
+
+  // 1. Başlangıç: tercihler + oturum kontrolü
   useEffect(() => {
     setupNotifications();
+    AsyncStorage.getItem('@garanti_butce_prefs')
+      .then((raw) => {
+        if (raw) {
+          const p = JSON.parse(raw);
+          if (p.lang) setLang(p.lang);
+          if (p.currencyCode) setCurrencyCode(p.currencyCode);
+        }
+      })
+      .catch(() => {});
+
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session || null);
       setAuthLoading(false);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession || null);
-      if (!nextSession) {
+      if (nextSession) {
+        setGuestMode(false);
+      } else {
         setIsSynced(false);
-        setWarranties([]);
-        setBills([]);
-        setBillHistory([]);
-        setInstallments([]);
       }
     });
     return () => listener.subscription.unsubscribe();
   }, []);
 
-  // 2. Giriş yapılınca yerel önbellek + Supabase bulut verisini yükle
+  // Tercihleri kaydet
   useEffect(() => {
-    if (!session || !session.user) return;
-    const userId = session.user.id;
-    const localKey = `@garanti_butce_${userId}`;
+    AsyncStorage.setItem('@garanti_butce_prefs', JSON.stringify({ lang, currencyCode })).catch(() => {});
+  }, [lang, currencyCode]);
+
+  // 2. Verileri yükle (Bulut veya Misafir)
+  useEffect(() => {
+    if (!isLoggedIn && !guestMode) return;
     let cancelled = false;
 
     (async () => {
       setIsSynced(false);
-      setSyncText('Bulut verileri yükleniyor...');
+      setSyncText(isLoggedIn ? 'Bulut verileri yükleniyor...' : 'Cihaz hafızası aktif');
       try {
-        const localRaw = await AsyncStorage.getItem(localKey);
+        const localRaw = await AsyncStorage.getItem(storageKey);
         if (localRaw && !cancelled) {
           const parsed = JSON.parse(localRaw);
           setWarranties(reviveWarranties(parsed.warranties));
           setBills(parsed.bills || []);
           setBillHistory(parsed.billHistory || []);
           setInstallments(parsed.installments || []);
+        } else if (!cancelled && !isLoggedIn) {
+          setWarranties([]);
+          setBills([]);
+          setBillHistory([]);
+          setInstallments([]);
         }
 
-        const { data, error } = await supabase
-          .from('user_data')
-          .select('warranties, bills, bill_history, installments')
-          .eq('user_id', userId)
-          .maybeSingle();
-
-        if (!cancelled && !error && data) {
-          setWarranties(reviveWarranties(data.warranties));
-          setBills(data.bills || []);
-          setBillHistory(data.bill_history || []);
-          setInstallments(data.installments || []);
+        const subsRaw = await AsyncStorage.getItem(subsStorageKey);
+        if (!cancelled) {
+          setSubscriptions(subsRaw ? JSON.parse(subsRaw) : []);
         }
-        if (!cancelled) setSyncText('Bulut yedekleme aktif');
+
+        if (isLoggedIn) {
+          const { data, error } = await supabase
+            .from('user_data')
+            .select('warranties, bills, bill_history, installments')
+            .eq('user_id', session.user.id)
+            .maybeSingle();
+
+          if (!cancelled && !error && data) {
+            setWarranties(reviveWarranties(data.warranties));
+            setBills(data.bills || []);
+            setBillHistory(data.bill_history || []);
+            setInstallments(data.installments || []);
+          }
+          if (!cancelled) setSyncText(error ? 'Çevrimdışı (cihazda)' : 'Buluta yedeklendi');
+        }
       } catch (e) {
-        if (!cancelled) setSyncText('Çevrimdışı mod (cihaz hafızası)');
+        if (!cancelled) setSyncText('Çevrimdışı (cihazda)');
       } finally {
         if (!cancelled) setIsSynced(true);
       }
@@ -309,43 +651,45 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [session]);
+  }, [isLoggedIn, guestMode, storageKey, subsStorageKey]);
 
-  // 3. Her değişiklikte hem cihaza hem Supabase bulutuna otomatik kaydet
+  // 3. Değişiklikleri kaydet
   useEffect(() => {
-    if (!isSynced || !session || !session.user) return;
-    const userId = session.user.id;
-    const localKey = `@garanti_butce_${userId}`;
+    if (!isSynced || (!isLoggedIn && !guestMode)) return;
 
     AsyncStorage.setItem(
-      localKey,
+      storageKey,
       JSON.stringify({ warranties, bills, billHistory, installments })
     ).catch(() => {});
 
-    supabase
-      .from('user_data')
-      .upsert({
-        user_id: userId,
-        warranties,
-        bills,
-        bill_history: billHistory,
-        installments,
-        updated_at: new Date().toISOString(),
-      })
-      .then(({ error }) => {
-        setSyncText(error ? 'Çevrimdışı (cihaza kaydedildi)' : 'Buluta yedeklendi');
-      })
-      .catch(() => {});
-  }, [isSynced, session, warranties, bills, billHistory, installments]);
+    AsyncStorage.setItem(subsStorageKey, JSON.stringify(subscriptions)).catch(() => {});
 
-  // 4. Garanti detayı açıldığında buluttaki belge fotoğrafı için güvenli link üret
+    if (isLoggedIn && session?.user?.id) {
+      supabase
+        .from('user_data')
+        .upsert({
+          user_id: session.user.id,
+          warranties,
+          bills,
+          bill_history: billHistory,
+          installments,
+          updated_at: new Date().toISOString(),
+        })
+        .then(({ error }) => {
+          setSyncText(error ? 'Çevrimdışı (cihazda)' : 'Buluta yedeklendi');
+        })
+        .catch(() => {});
+    }
+  }, [isSynced, isLoggedIn, guestMode, session, warranties, bills, subscriptions, billHistory, installments]);
+
+  // 4. Belge fotoğrafı için güvenli imzalı link
   useEffect(() => {
     let active = true;
     if (!selectedWarranty) {
       setDetailPhotoUrl(null);
       return;
     }
-    if (selectedWarranty.photoPath) {
+    if (selectedWarranty.photoPath && isLoggedIn) {
       supabase.storage
         .from('belgeler')
         .createSignedUrl(selectedWarranty.photoPath, 3600)
@@ -362,9 +706,9 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [selectedWarranty]);
+  }, [selectedWarranty, isLoggedIn]);
 
-  // --- Giriş / Kayıt / Hesap İşlemleri ---
+  // --- Giriş / Kayıt / Misafir ---
   async function handleAuthSubmit() {
     setAuthError('');
     setAuthInfo('');
@@ -392,9 +736,7 @@ export default function App() {
         if (error) {
           setAuthError(translateAuthError(error.message));
         } else if (!data.session) {
-          setAuthInfo(
-            'Kayıt başarılı! E-posta adresine gelen onay bağlantısına tıkladıktan sonra giriş yapabilirsin.'
-          );
+          setAuthInfo('Kayıt başarılı! Şimdi giriş yapabilirsin.');
           setAuthMode('login');
         }
       }
@@ -405,9 +747,52 @@ export default function App() {
     }
   }
 
-  async function handleSignOut() {
-    setAccountModalVisible(false);
-    await supabase.auth.signOut();
+  function handleGuestContinue() {
+    Alert.alert(
+      'Misafir Modu Uyarısı',
+      'Başka bir telefona geçtiğinizde veya uygulama silindiğinde tüm bilgileriniz silinecektir. Verilerinizi güvende tutmak için ücretsiz hesap oluşturmanızı öneririz.',
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        {
+          text: 'Anladım, Devam Et',
+          onPress: () => {
+            setGuestMode(true);
+            setActiveTab('warranty');
+          },
+        },
+      ]
+    );
+  }
+
+  function handleGoogleSoon() {
+    Alert.alert(
+      'Google ile Giriş Yap',
+      'Google ile hızlı giriş özelliği yakında eklenecektir. Şimdilik e-posta ile ücretsiz hesap oluşturabilir veya üye olmadan devam edebilirsiniz.',
+      [{ text: 'Tamam' }]
+    );
+  }
+
+  function confirmSignOut() {
+    Alert.alert(
+      isLoggedIn ? 'Çıkış Yap' : 'Giriş Ekranına Dön',
+      isLoggedIn
+        ? 'Hesabınızdan çıkış yapmak istediğinize emin misiniz?'
+        : 'Giriş ekranına dönmek istiyor musunuz?',
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        {
+          text: isLoggedIn ? 'Çıkış Yap' : 'Dön',
+          style: 'destructive',
+          onPress: async () => {
+            if (isLoggedIn) {
+              await supabase.auth.signOut();
+            }
+            setGuestMode(false);
+            setActiveTab('warranty');
+          },
+        },
+      ]
+    );
   }
 
   function confirmDeleteAccount() {
@@ -427,9 +812,12 @@ export default function App() {
                 Alert.alert('Hata', 'Hesap silinemedi: ' + error.message);
                 return;
               }
-              if (userId) await AsyncStorage.removeItem(`@garanti_butce_${userId}`);
-              setAccountModalVisible(false);
+              if (userId) {
+                await AsyncStorage.removeItem(`@garanti_butce_${userId}`);
+                await AsyncStorage.removeItem(`@garanti_butce_subs_${userId}`);
+              }
               await supabase.auth.signOut();
+              setGuestMode(false);
             } catch (e) {
               Alert.alert('Hata', 'İşlem sırasında bir sorun oluştu.');
             }
@@ -470,8 +858,19 @@ export default function App() {
     const unpaidTotal = bills.filter((b) => !b.paid).reduce((sum, b) => sum + b.amount, 0);
     const paidTotal = bills.filter((b) => b.paid).reduce((sum, b) => sum + b.amount, 0);
     const unpaidCount = bills.filter((b) => !b.paid).length;
-    return { unpaidTotal, paidTotal, unpaidCount };
+    const total = unpaidTotal + paidTotal;
+    const pct = total > 0 ? Math.round((paidTotal / total) * 100) : 0;
+    return { unpaidTotal, paidTotal, unpaidCount, total, pct };
   }, [bills]);
+
+  const subStats = useMemo(() => {
+    let monthlyTotal = 0;
+    subscriptions.forEach((s) => {
+      if (s.active === false) return;
+      monthlyTotal += s.cycle === 'yearly' ? s.amount / 12 : s.amount;
+    });
+    return { monthlyTotal: Math.round(monthlyTotal), count: subscriptions.length };
+  }, [subscriptions]);
 
   const groupedHistory = useMemo(() => {
     const map = {};
@@ -498,7 +897,7 @@ export default function App() {
     return { monthlyLoad, totalRemaining };
   }, [installments]);
 
-  // --- Kamera / Galeri / Paylaş ---
+  // --- Kamera / Galeri / Paylaş / Yazdır ---
   async function pickFromGallery() {
     try {
       setErrorText('');
@@ -552,6 +951,28 @@ export default function App() {
     }
   }
 
+  async function printWarrantyDoc(item, photoUrl) {
+    try {
+      const imgBlock = photoUrl
+        ? `<div style="margin-top:20px;text-align:center;"><img src="${photoUrl}" style="max-width:100%;max-height:700px;border-radius:10px;border:1px solid #e2e8f0;" /></div>`
+        : '';
+      const html = `
+        <html><body style="font-family:sans-serif;padding:28px;color:#0f172a;">
+          <h1 style="color:#1e3a8a;margin-bottom:6px;">${item.title}</h1>
+          <p style="color:#64748b;margin-top:0;">Kategori: ${item.category} • Süre: ${item.durationLabel || '-'}</p>
+          <hr style="border:none;border-top:1px solid #cbd5e1;margin:16px 0;" />
+          <p><strong>Başlangıç Tarihi:</strong> ${formatDateTR(item.startDate)}</p>
+          <p><strong>Bitiş Tarihi:</strong> ${formatDateTR(item.endDate)}</p>
+          ${item.note ? `<p><strong>Not:</strong> ${item.note}</p>` : ''}
+          ${imgBlock}
+          <p style="margin-top:28px;font-size:12px;color:#94a3b8;">Garanti &amp; Bütçe • Veyrox Studios</p>
+        </body></html>`;
+      await Print.printAsync({ html });
+    } catch (e) {
+      Alert.alert('Yazdırma Hatası', 'Belge yazdırılamadı. Lütfen tekrar deneyin.');
+    }
+  }
+
   // --- Modal Açma & Kaydetme ---
   function openAddModal() {
     setErrorText('');
@@ -559,20 +980,35 @@ export default function App() {
     if (activeTab === 'warranty') {
       setWTitle('');
       setWCategory('Beyaz Eşya');
-      setWStartText(formatDateTR(new Date()));
+      setWStartDate(new Date());
       setWMonths(24);
       setWNote('');
       setWPhotoUri(null);
+      setWRemindOn(true);
+      setWRemindHour('10:00');
     } else if (activeTab === 'bills') {
       setBTitle('');
       setBCategory('Elektrik');
       setBAmount('');
-      setBDueDay('15');
-    } else {
+      setBDueDate(new Date());
+      setBRemindOn(true);
+      setBRemindHour('10:00');
+    } else if (activeTab === 'subs') {
+      setSTitle('');
+      setSCategory('Video');
+      setSAmount('');
+      setSCycle('monthly');
+      setSRenewDate(new Date());
+      setSRemindOn(true);
+      setSRemindHour('10:00');
+    } else if (activeTab === 'installments') {
       setITitle('');
       setIMonthly('');
       setITotal('6');
       setIPaid('0');
+      setIDueDate(new Date());
+      setIRemindOn(true);
+      setIRemindHour('10:00');
     }
     setAddModalVisible(true);
   }
@@ -583,22 +1019,24 @@ export default function App() {
     setBTitle(bill.title);
     setBCategory(bill.category);
     setBAmount(String(bill.amount));
-    setBDueDay(String(bill.dueDay));
+    const d = new Date();
+    d.setDate(Math.min(28, bill.dueDay || 15));
+    setBDueDate(d);
+    setBRemindOn(bill.remindOn !== false);
+    setBRemindHour(bill.remindHour || '10:00');
     setAddModalVisible(true);
   }
 
   async function handleSave() {
     if (activeTab === 'warranty') {
       if (!wTitle.trim()) return setErrorText('Lütfen ürün veya bakım adını yazın.');
-      const parsedStart = parseDateTR(wStartText);
-      if (!parsedStart) return setErrorText('Tarihi GG.AA.YYYY formatında girin (ör. 02.12.2026).');
-      const endDate = addMonths(parsedStart, wMonths);
+      const endDate = addMonths(wStartDate, wMonths);
       const durObj = DURATIONS.find((d) => d.months === wMonths);
       const cleanTitle = wTitle.trim();
 
       setSavingRecord(true);
       let uploadedPath = null;
-      if (wPhotoUri && session?.user?.id) {
+      if (wPhotoUri && isLoggedIn && session?.user?.id) {
         uploadedPath = await uploadDocumentPhoto(session.user.id, wPhotoUri);
       }
 
@@ -607,31 +1045,42 @@ export default function App() {
           id: 'w_' + Date.now(),
           title: cleanTitle,
           category: wCategory,
-          startDate: parsedStart,
+          startDate: wStartDate,
           endDate,
           durationLabel: durObj ? durObj.label : `${wMonths} Ay`,
           note: wNote.trim(),
           photoUri: wPhotoUri,
           photoPath: uploadedPath,
+          remindOn: wRemindOn,
+          remindHour: wRemindOn ? wRemindHour : null,
         },
         ...prev,
       ]);
-      scheduleWarrantyReminders(cleanTitle, endDate);
+      if (wRemindOn) {
+        scheduleWarrantyReminders(cleanTitle, endDate, wRemindHour);
+      }
       setSavingRecord(false);
       setAddModalVisible(false);
       maybeShowInterstitial();
     } else if (activeTab === 'bills') {
       const amt = parseFloat(bAmount.replace(',', '.'));
-      const day = parseInt(bDueDay, 10);
+      const day = bDueDate.getDate();
       if (!bTitle.trim()) return setErrorText('Fatura adını yazın (ör. Doğalgaz).');
       if (isNaN(amt) || amt <= 0) return setErrorText('Geçerli bir tutar girin.');
-      if (isNaN(day) || day < 1 || day > 31) return setErrorText('Son ödeme günü 1 ile 31 arasında olmalı.');
 
       if (editingBillId) {
         setBills((prev) =>
           prev.map((b) =>
             b.id === editingBillId
-              ? { ...b, title: bTitle.trim(), category: bCategory, amount: amt, dueDay: day }
+              ? {
+                  ...b,
+                  title: bTitle.trim(),
+                  category: bCategory,
+                  amount: amt,
+                  dueDay: day,
+                  remindOn: bRemindOn,
+                  remindHour: bRemindOn ? bRemindHour : null,
+                }
               : b
           )
         );
@@ -644,21 +1093,53 @@ export default function App() {
             amount: amt,
             dueDay: day,
             paid: false,
+            remindOn: bRemindOn,
+            remindHour: bRemindOn ? bRemindHour : null,
           },
           ...prev,
         ]);
       }
+      if (bRemindOn) {
+        schedulePaymentReminder(bTitle.trim(), day, bRemindHour, 'son ödeme');
+      }
       setEditingBillId(null);
+      setAddModalVisible(false);
+      maybeShowInterstitial();
+    } else if (activeTab === 'subs') {
+      const amt = parseFloat(sAmount.replace(',', '.'));
+      const day = sRenewDate.getDate();
+      if (!sTitle.trim()) return setErrorText('Abonelik adını yazın (ör. Video Üyeliği).');
+      if (isNaN(amt) || amt <= 0) return setErrorText('Geçerli bir tutar girin.');
+
+      setSubscriptions((prev) => [
+        {
+          id: 's_' + Date.now(),
+          title: sTitle.trim(),
+          category: sCategory,
+          amount: amt,
+          cycle: sCycle,
+          renewDay: day,
+          active: true,
+          remindOn: sRemindOn,
+          remindHour: sRemindOn ? sRemindHour : null,
+        },
+        ...prev,
+      ]);
+      if (sRemindOn) {
+        schedulePaymentReminder(sTitle.trim(), day, sRemindHour, 'abonelik yenileme');
+      }
       setAddModalVisible(false);
       maybeShowInterstitial();
     } else {
       const monthly = parseFloat(iMonthly.replace(',', '.'));
       const total = parseInt(iTotal, 10);
       const paid = parseInt(iPaid, 10) || 0;
+      const day = iDueDate.getDate();
       if (!iTitle.trim()) return setErrorText('Ürün veya harcama adını yazın.');
       if (isNaN(monthly) || monthly <= 0) return setErrorText('Geçerli bir aylık taksit tutarı girin.');
       if (isNaN(total) || total < 1) return setErrorText('Toplam taksit en az 1 olmalı.');
       if (paid < 0 || paid > total) return setErrorText('Ödenen taksit, toplam taksitten büyük olamaz.');
+
       setInstallments((prev) => [
         {
           id: 'i_' + Date.now(),
@@ -666,9 +1147,15 @@ export default function App() {
           monthlyAmount: monthly,
           totalCount: total,
           paidCount: paid,
+          dueDay: day,
+          remindOn: iRemindOn,
+          remindHour: iRemindOn ? iRemindHour : null,
         },
         ...prev,
       ]);
+      if (iRemindOn) {
+        schedulePaymentReminder(iTitle.trim(), day, iRemindHour, 'taksit ödeme');
+      }
       setAddModalVisible(false);
       maybeShowInterstitial();
     }
@@ -682,9 +1169,7 @@ export default function App() {
 
     if (nextPaid) {
       setBillHistory((prev) => {
-        const filtered = prev.filter(
-          (h) => !(h.billId === bill.id && h.monthKey === currentMonth)
-        );
+        const filtered = prev.filter((h) => !(h.billId === bill.id && h.monthKey === currentMonth));
         return [
           {
             id: 'h_' + Date.now(),
@@ -713,6 +1198,16 @@ export default function App() {
     setBills((prev) => prev.filter((b) => b.id !== id));
   }
 
+  function deleteSub(id) {
+    setSubscriptions((prev) => prev.filter((s) => s.id !== id));
+  }
+
+  function toggleSubActive(id) {
+    setSubscriptions((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, active: s.active === false ? true : false } : s))
+    );
+  }
+
   function payNextInstallment(id) {
     setInstallments((prev) =>
       prev.map((inst) =>
@@ -728,55 +1223,62 @@ export default function App() {
   }
 
   function deleteWarranty(item) {
-    if (item.photoPath) {
+    if (item.photoPath && isLoggedIn) {
       supabase.storage.from('belgeler').remove([item.photoPath]).catch(() => {});
     }
     setWarranties((prev) => prev.filter((w) => w.id !== item.id));
     setSelectedWarranty(null);
   }
 
-  // --- Yükleniyor Ekranı ---
+  // --- Yükleniyor ---
   if (authLoading) {
     return (
-      <SafeAreaView style={[styles.safe, styles.centerBox]}>
-        <ActivityIndicator size="large" color="#2563EB" />
+      <SafeAreaView style={[styles.authSafe, styles.centerBox]}>
+        <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
+        <ActivityIndicator size="large" color="#60A5FA" />
       </SafeAreaView>
     );
   }
 
-  // --- GİRİŞ YAP / KAYIT OL EKRANI ---
-  if (!session) {
+  // --- YENİ MAVİ TEMALI GİRİŞ / KAYIT EKRANI ---
+  if (!isLoggedIn && !guestMode) {
     return (
-      <SafeAreaView style={styles.safe}>
-        <StatusBar barStyle="dark-content" backgroundColor="#F8FAFC" />
-        <ScrollView contentContainerStyle={styles.authContainer}>
-          <View style={styles.authCard}>
-            <Text style={styles.authBrand}>Garanti & Bütçe</Text>
-            <Text style={styles.authSub}>
-              Garantilerin, faturaların ve taksitlerin bulutta güvende. Telefon değiştirsen de
-              verilerin kaybolmaz.
+      <SafeAreaView style={styles.authSafe}>
+        <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
+        <View style={styles.authGlowTop} />
+        <View style={styles.authGlowBottom} />
+        <ScrollView contentContainerStyle={styles.authContainer} showsVerticalScrollIndicator={false}>
+          <View style={styles.authHero}>
+            <View style={styles.authLogoBadge}>
+              <Ionicons name="shield-checkmark" size={38} color="#FFFFFF" />
+            </View>
+            <Text style={styles.authHeroTitle}>Garanti & Bütçe</Text>
+            <Text style={styles.authHeroSub}>
+              Garanti belgelerin, faturaların, aboneliklerin ve taksitlerin tek ekranda güvende.
             </Text>
+          </View>
 
-            <View style={styles.tabBar}>
+          <View style={styles.authCard}>
+            <View style={styles.authSegment}>
               <TouchableOpacity
-                style={[styles.tabBtn, authMode === 'login' && styles.tabBtnActive]}
+                style={[styles.authSegBtn, authMode === 'login' && styles.authSegBtnActive]}
                 onPress={() => {
                   setAuthMode('login');
                   setAuthError('');
                 }}
               >
-                <Text style={[styles.tabText, authMode === 'login' && styles.tabTextActive]}>
+                <Text style={[styles.authSegText, authMode === 'login' && styles.authSegTextActive]}>
                   Giriş Yap
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.tabBtn, authMode === 'register' && styles.tabBtnActive]}
+                style={[styles.authSegBtn, authMode === 'register' && styles.authSegBtnActive]}
                 onPress={() => {
                   setAuthMode('register');
                   setAuthError('');
                 }}
               >
-                <Text style={[styles.tabText, authMode === 'register' && styles.tabTextActive]}>
+                <Text style={[styles.authSegText, authMode === 'register' && styles.authSegTextActive]}>
                   Kayıt Ol
                 </Text>
               </TouchableOpacity>
@@ -786,6 +1288,7 @@ export default function App() {
             <TextInput
               style={styles.input}
               placeholder="ornek@mail.com"
+              placeholderTextColor="#94A3B8"
               autoCapitalize="none"
               keyboardType="email-address"
               value={email}
@@ -796,6 +1299,7 @@ export default function App() {
             <TextInput
               style={styles.input}
               placeholder="••••••"
+              placeholderTextColor="#94A3B8"
               secureTextEntry
               value={password}
               onChangeText={setPassword}
@@ -817,20 +1321,71 @@ export default function App() {
                 </Text>
               )}
             </TouchableOpacity>
+
+            <View style={styles.authDividerRow}>
+              <View style={styles.authDividerLine} />
+              <Text style={styles.authDividerText}>veya</Text>
+              <View style={styles.authDividerLine} />
+            </View>
+
+            <TouchableOpacity style={styles.googleBtn} onPress={handleGoogleSoon}>
+              <Ionicons name="logo-google" size={18} color="#EA4335" style={{ marginRight: 10 }} />
+              <Text style={styles.googleBtnText}>Google ile Giriş Yap</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.guestBtn} onPress={handleGuestContinue}>
+              <Ionicons name="person-outline" size={18} color="#1E3A8A" style={{ marginRight: 8 }} />
+              <Text style={styles.guestBtnText}>Üye Olmadan Devam Et</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.authFooter}>
+            <TouchableOpacity onPress={() => Linking.openURL(PRIVACY_URL)}>
+              <Text style={styles.authPrivacyLink}>Gizlilik Politikası ve Kullanım Koşulları</Text>
+            </TouchableOpacity>
+            <Text style={styles.authStudioTag}>Veyrox Studios • Ücretsiz</Text>
           </View>
         </ScrollView>
       </SafeAreaView>
     );
   }
 
-  // --- Kartlar ---
+  // --- Boş Ekran Kartı ---
+  function renderEmptyCard(icon, color, bg, title, sub, btnLabel) {
+    return (
+      <View style={styles.emptyCard}>
+        <View style={[styles.emptyIconCircle, { backgroundColor: bg }]}>
+          <Ionicons name={icon} size={38} color={color} />
+        </View>
+        <Text style={styles.emptyTitle}>{title}</Text>
+        <Text style={styles.emptySub}>{sub}</Text>
+        <TouchableOpacity style={styles.emptyBtn} onPress={openAddModal}>
+          <Ionicons name="add-circle-outline" size={18} color="#FFFFFF" style={{ marginRight: 6 }} />
+          <Text style={styles.emptyBtnText}>{btnLabel}</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  // --- Liste Kartları ---
   function renderWarranty({ item }) {
     const days = getDaysLeft(item.endDate);
     const status = getWarrantyStatus(days);
+    const iconMeta = WARRANTY_ICON_MAP[item.category] || {
+      icon: 'shield-outline',
+      color: '#2563EB',
+      bg: '#DBEAFE',
+    };
     return (
-      <TouchableOpacity style={styles.card} onPress={() => setSelectedWarranty(item)}>
+      <TouchableOpacity
+        style={[styles.card, { borderLeftWidth: 5, borderLeftColor: status.border }]}
+        onPress={() => setSelectedWarranty(item)}
+      >
         <View style={styles.cardTop}>
-          <View style={{ flex: 1, paddingRight: 8 }}>
+          <View style={[styles.catIconBox, { backgroundColor: iconMeta.bg }]}>
+            <Ionicons name={iconMeta.icon} size={22} color={iconMeta.color} />
+          </View>
+          <View style={{ flex: 1, paddingHorizontal: 10 }}>
             <Text style={styles.cardTitle}>{item.title}</Text>
             <Text style={styles.cardSub}>
               {item.category} • Bitiş: {formatDateTR(item.endDate)}
@@ -842,22 +1397,33 @@ export default function App() {
         </View>
         <View style={styles.cardFooterRow}>
           <Text style={styles.cardNote} numberOfLines={1}>
+            {item.remindOn !== false && item.remindHour ? `🔔 ${item.remindHour} • ` : ''}
             {item.note || 'Not yok'}
           </Text>
-          {item.photoPath || item.photoUri ? <Text style={styles.docTag}>Belge Var</Text> : null}
+          {item.photoPath || item.photoUri ? (
+            <View style={styles.docTag}>
+              <Ionicons name="document-attach-outline" size={12} color="#1D4ED8" />
+              <Text style={styles.docTagText}> Belge</Text>
+            </View>
+          ) : null}
         </View>
       </TouchableOpacity>
     );
   }
 
   function renderBill({ item }) {
+    const iconMeta = BILL_ICON_MAP[item.category] || BILL_ICON_MAP.Diğer;
     return (
       <View style={[styles.card, item.paid && styles.cardPaid]}>
         <View style={styles.cardTop}>
-          <View style={{ flex: 1 }}>
+          <View style={[styles.catIconBox, { backgroundColor: iconMeta.bg }]}>
+            <Ionicons name={iconMeta.icon} size={22} color={iconMeta.color} />
+          </View>
+          <View style={{ flex: 1, paddingHorizontal: 10 }}>
             <Text style={[styles.cardTitle, item.paid && styles.strikeText]}>{item.title}</Text>
             <Text style={styles.cardSub}>
               {item.category} • Her ayın {item.dueDay}. günü
+              {item.remindOn !== false && item.remindHour ? ` • 🔔 ${item.remindHour}` : ''}
             </Text>
           </View>
           <Text style={styles.amountText}>{formatMoney(item.amount)}</Text>
@@ -884,11 +1450,46 @@ export default function App() {
     );
   }
 
+  function renderSubscription({ item }) {
+    const iconMeta = SUB_ICON_MAP[item.category] || SUB_ICON_MAP.Diğer;
+    const isActive = item.active !== false;
+    return (
+      <View style={[styles.card, !isActive && styles.cardPaid]}>
+        <View style={styles.cardTop}>
+          <View style={[styles.catIconBox, { backgroundColor: iconMeta.bg }]}>
+            <Ionicons name={iconMeta.icon} size={23} color={iconMeta.color} />
+          </View>
+          <View style={{ flex: 1, paddingHorizontal: 10 }}>
+            <Text style={[styles.cardTitle, !isActive && styles.strikeText]}>{item.title}</Text>
+            <Text style={styles.cardSub}>
+              {item.category} • {item.cycle === 'yearly' ? 'Yıllık' : 'Aylık'} • Ayın {item.renewDay}. günü
+              {item.remindOn !== false && item.remindHour ? ` • 🔔 ${item.remindHour}` : ''}
+            </Text>
+          </View>
+          <Text style={styles.amountText}>{formatMoney(item.amount)}</Text>
+        </View>
+        <View style={styles.inlineActions}>
+          <TouchableOpacity
+            style={[styles.smallBtn, isActive ? styles.btnPaid : styles.btnUnpaid]}
+            onPress={() => toggleSubActive(item.id)}
+          >
+            <Text style={[styles.smallBtnText, isActive ? styles.txtPaid : styles.txtUnpaid]}>
+              {isActive ? 'Aktif' : 'Durduruldu'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.smallDeleteBtn} onPress={() => deleteSub(item.id)}>
+            <Text style={styles.smallDeleteText}>Sil</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
   function renderHistoryGroup({ item }) {
     return (
       <View style={styles.card}>
         <View style={styles.historyHeader}>
-          <Text style={styles.historyMonthTitle}>{formatMonthKeyTR(item.monthKey)}</Text>
+          <Text style={styles.historyMonthTitle}>{formatMonthKeyTR(item.monthKey, lang)}</Text>
           <Text style={styles.historyMonthTotal}>{formatMoney(item.total)}</Text>
         </View>
         {item.items.map((entry) => (
@@ -915,15 +1516,19 @@ export default function App() {
     return (
       <View style={[styles.card, finished && styles.cardPaid]}>
         <View style={styles.cardTop}>
-          <View style={{ flex: 1 }}>
+          <View style={[styles.catIconBox, { backgroundColor: '#DBEAFE' }]}>
+            <Ionicons name="card" size={22} color="#1D4ED8" />
+          </View>
+          <View style={{ flex: 1, paddingHorizontal: 10 }}>
             <Text style={styles.cardTitle}>{item.title}</Text>
             <Text style={styles.cardSub}>
-              Aylık: {formatMoney(item.monthlyAmount)} • Ödenen: {item.paidCount}/{item.totalCount}
+              Aylık: {formatMoney(item.monthlyAmount)} • {item.paidCount}/{item.totalCount}
+              {item.remindOn !== false && item.remindHour ? ` • 🔔 ${item.remindHour}` : ''}
             </Text>
           </View>
           <View style={[styles.badge, { backgroundColor: finished ? '#DCFCE7' : '#DBEAFE' }]}>
             <Text style={[styles.badgeText, { color: finished ? '#15803D' : '#1D4ED8' }]}>
-              {finished ? 'Tamamlandı' : `${leftCount} taksit kaldı`}
+              {finished ? 'Bitti' : `${leftCount} kaldı`}
             </Text>
           </View>
         </View>
@@ -934,7 +1539,7 @@ export default function App() {
 
         <View style={styles.inlineActions}>
           <Text style={styles.remainingLabel}>
-            Kalan Borç:{' '}
+            Kalan:{' '}
             <Text style={{ fontWeight: '700', color: '#0F172A' }}>
               {formatMoney(remainingMoney)}
             </Text>
@@ -948,10 +1553,7 @@ export default function App() {
                 <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>+1 Öde</Text>
               </TouchableOpacity>
             )}
-            <TouchableOpacity
-              style={styles.smallDeleteBtn}
-              onPress={() => deleteInstallment(item.id)}
-            >
+            <TouchableOpacity style={styles.smallDeleteBtn} onPress={() => deleteInstallment(item.id)}>
               <Text style={styles.smallDeleteText}>Sil</Text>
             </TouchableOpacity>
           </View>
@@ -960,516 +1562,808 @@ export default function App() {
     );
   }
 
+  // --- Ana Ekran ---
   return (
     <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="dark-content" backgroundColor="#F8FAFC" />
+      <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
       <View style={styles.container}>
-        {/* Üst Başlık + Hesap + Ekle */}
-        <View style={styles.header}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.appTitle}>Garanti & Bütçe</Text>
-            <Text style={styles.appSubtitle}>{syncText}</Text>
-          </View>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <TouchableOpacity
-              style={styles.accountBtn}
-              onPress={() => setAccountModalVisible(true)}
-            >
-              <Text style={styles.accountBtnText}>Hesap</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.addBtn} onPress={openAddModal}>
-              <Text style={styles.addBtnText}>+ Ekle</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* 3 Ana Sekme */}
-        <View style={styles.tabBar}>
-          <TouchableOpacity
-            style={[styles.tabBtn, activeTab === 'warranty' && styles.tabBtnActive]}
-            onPress={() => setActiveTab('warranty')}
-          >
-            <Text style={[styles.tabText, activeTab === 'warranty' && styles.tabTextActive]}>
-              Garanti
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.tabBtn, activeTab === 'bills' && styles.tabBtnActive]}
-            onPress={() => setActiveTab('bills')}
-          >
-            <Text style={[styles.tabText, activeTab === 'bills' && styles.tabTextActive]}>
-              Faturalar
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.tabBtn, activeTab === 'installments' && styles.tabBtnActive]}
-            onPress={() => setActiveTab('installments')}
-          >
-            <Text style={[styles.tabText, activeTab === 'installments' && styles.tabTextActive]}>
-              Taksitler
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {activeTab === 'warranty' && (
-          <>
-            <View style={styles.statsRow}>
-              <View style={styles.statBox}>
-                <Text style={styles.statNum}>{warrantyStats.total}</Text>
-                <Text style={styles.statLabel}>Toplam</Text>
+        {/* Uzun Lacivert-Mavi Üst Banner */}
+        <View style={styles.heroBanner}>
+          <View style={styles.heroGlowRight} />
+          <View style={styles.heroTopRow}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+              <View style={styles.heroIconWrap}>
+                <Ionicons name="shield-checkmark" size={24} color="#FFFFFF" />
               </View>
-              <View style={[styles.statBox, { backgroundColor: '#FEF3C7' }]}>
-                <Text style={[styles.statNum, { color: '#B45309' }]}>{warrantyStats.soon}</Text>
-                <Text style={[styles.statLabel, { color: '#92400E' }]}>Son 30 Gün</Text>
-              </View>
-              <View style={[styles.statBox, { backgroundColor: '#FEE2E2' }]}>
-                <Text style={[styles.statNum, { color: '#B91C1C' }]}>{warrantyStats.urgent}</Text>
-                <Text style={[styles.statLabel, { color: '#991B1B' }]}>Acil / Geçmiş</Text>
+              <View style={{ marginLeft: 12, flex: 1 }}>
+                <Text style={styles.heroTitle}>{t.appName}</Text>
+                <Text style={styles.heroSub}>
+                  {isLoggedIn ? syncText : t.appSubGuest}
+                </Text>
               </View>
             </View>
+            {activeTab !== 'account' && (
+              <TouchableOpacity style={styles.heroAddBtn} onPress={openAddModal}>
+                <Ionicons name="add" size={18} color="#1D4ED8" />
+                <Text style={styles.heroAddText}>{t.add}</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
 
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Ürün, bakım veya not ara..."
-              placeholderTextColor="#94A3B8"
-              value={search}
-              onChangeText={setSearch}
-            />
+        {/* İÇERİK ALANI */}
+        <View style={styles.contentArea}>
+          {/* 1. GARANTİ SEKMESİ */}
+          {activeTab === 'warranty' && (
+            <>
+              <View style={styles.statsRow}>
+                <View style={[styles.statCard, { backgroundColor: '#FFFFFF' }]}>
+                  <Text style={[styles.statNum, { color: '#1E3A8A' }]}>{warrantyStats.total}</Text>
+                  <Text style={styles.statLabel}>Toplam</Text>
+                </View>
+                <View style={[styles.statCard, { backgroundColor: '#FEF3C7' }]}>
+                  <Text style={[styles.statNum, { color: '#B45309' }]}>{warrantyStats.soon}</Text>
+                  <Text style={styles.statLabel}>Son 30 Gün</Text>
+                </View>
+                <View style={[styles.statCard, { backgroundColor: '#FEE2E2' }]}>
+                  <Text style={[styles.statNum, { color: '#DC2626' }]}>{warrantyStats.urgent}</Text>
+                  <Text style={styles.statLabel}>Acil / Geçmiş</Text>
+                </View>
+              </View>
 
-            <View style={{ height: 42, marginBottom: 8 }}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={styles.searchWrap}>
+                <Ionicons name="search" size={18} color="#94A3B8" style={{ marginRight: 8 }} />
+                <TextInput
+                  style={styles.searchInput}
+                  placeholder="Ürün, bakım veya not ara..."
+                  placeholderTextColor="#94A3B8"
+                  value={search}
+                  onChangeText={setSearch}
+                />
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ maxHeight: 42, marginBottom: 12 }}
+              >
                 {WARRANTY_CATEGORIES.map((cat) => {
                   const active = selectedCategory === cat;
                   return (
                     <TouchableOpacity
                       key={cat}
-                      style={[styles.catChip, active && styles.catChipActive]}
+                      style={[styles.chip, active && styles.chipActive]}
                       onPress={() => setSelectedCategory(cat)}
                     >
-                      <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
-                        {cat}
-                      </Text>
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>{cat}</Text>
                     </TouchableOpacity>
                   );
                 })}
               </ScrollView>
-            </View>
 
-            <FlatList
-              data={filteredWarranties}
-              keyExtractor={(item) => item.id}
-              renderItem={renderWarranty}
-              contentContainerStyle={{ paddingBottom: 16 }}
-              ListEmptyComponent={
-                <Text style={styles.emptyText}>
-                  Henüz garanti kaydı yok. Sağ üstteki "+ Ekle" ile ilk ürününü ekle.
-                </Text>
-              }
-            />
-          </>
-        )}
+              <FlatList
+                data={filteredWarranties}
+                keyExtractor={(item) => item.id}
+                renderItem={renderWarranty}
+                contentContainerStyle={{ paddingBottom: 20 }}
+                ListEmptyComponent={renderEmptyCard(
+                  'shield-checkmark-outline',
+                  '#2563EB',
+                  '#DBEAFE',
+                  t.emptyWarrantyTitle,
+                  t.emptyWarrantySub,
+                  t.emptyWarrantyBtn
+                )}
+              />
+            </>
+          )}
 
-        {activeTab === 'bills' && (
-          <>
-            <View style={styles.statsRow}>
-              <View style={[styles.statBox, { backgroundColor: '#FEE2E2' }]}>
-                <Text style={[styles.statNum, { color: '#B91C1C' }]}>
-                  {formatMoney(billStats.unpaidTotal)}
-                </Text>
-                <Text style={[styles.statLabel, { color: '#991B1B' }]}>
-                  Ödenecek ({billStats.unpaidCount})
-                </Text>
+          {/* 2. FATURALAR SEKMESİ */}
+          {activeTab === 'bills' && (
+            <>
+              <View style={styles.summaryHeroCard}>
+                <View style={styles.summaryHeroTop}>
+                  <Text style={styles.summaryHeroLabel}>BU AY FATURA ÖZETİ</Text>
+                  <TouchableOpacity style={styles.newMonthPill} onPress={startNewMonth}>
+                    <Text style={styles.newMonthPillText}>Yeni Ayı Başlat</Text>
+                  </TouchableOpacity>
+                </View>
+                <Text style={styles.summaryHeroAmount}>{formatMoney(billStats.total)}</Text>
+                <View style={styles.summaryTrack}>
+                  <View style={[styles.summaryFill, { width: `${billStats.pct}%` }]} />
+                </View>
+                <View style={styles.summaryBottomRow}>
+                  <Text style={styles.summaryMeta}>Ödenen: {formatMoney(billStats.paidTotal)}</Text>
+                  <Text style={styles.summaryMeta}>Kalan: {formatMoney(billStats.unpaidTotal)}</Text>
+                </View>
               </View>
-              <View style={[styles.statBox, { backgroundColor: '#DCFCE7' }]}>
-                <Text style={[styles.statNum, { color: '#15803D' }]}>
-                  {formatMoney(billStats.paidTotal)}
-                </Text>
-                <Text style={[styles.statLabel, { color: '#166534' }]}>Bu Ay Ödenen</Text>
-              </View>
-            </View>
 
-            <View style={styles.subTabRow}>
-              <TouchableOpacity
-                style={[styles.subTabBtn, billSubTab === 'current' && styles.subTabBtnActive]}
-                onPress={() => setBillSubTab('current')}
-              >
-                <Text
-                  style={[styles.subTabText, billSubTab === 'current' && styles.subTabTextActive]}
+              <View style={styles.subTabBar}>
+                <TouchableOpacity
+                  style={[styles.subTabBtn, billSubTab === 'current' && styles.subTabActive]}
+                  onPress={() => setBillSubTab('current')}
                 >
-                  Bu Ay ({formatMonthKeyTR(getMonthKey())})
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.subTabBtn, billSubTab === 'history' && styles.subTabBtnActive]}
-                onPress={() => setBillSubTab('history')}
-              >
-                <Text
-                  style={[styles.subTabText, billSubTab === 'history' && styles.subTabTextActive]}
-                >
-                  Geçmiş Aylar ({groupedHistory.length})
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {billSubTab === 'current' ? (
-              <>
-                <TouchableOpacity style={styles.resetMonthBtn} onPress={startNewMonth}>
-                  <Text style={styles.resetMonthText}>
-                    Yeni Ayı Başlat (Ödendi işaretlerini sıfırla, geçmiş saklanır)
+                  <Text style={[styles.subTabText, billSubTab === 'current' && styles.subTabTextActive]}>
+                    Bu Ay ({bills.length})
                   </Text>
                 </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.subTabBtn, billSubTab === 'history' && styles.subTabActive]}
+                  onPress={() => setBillSubTab('history')}
+                >
+                  <Text style={[styles.subTabText, billSubTab === 'history' && styles.subTabTextActive]}>
+                    Geçmiş Aylar ({groupedHistory.length})
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {billSubTab === 'current' ? (
                 <FlatList
                   data={bills}
                   keyExtractor={(item) => item.id}
                   renderItem={renderBill}
-                  contentContainerStyle={{ paddingBottom: 16 }}
+                  contentContainerStyle={{ paddingBottom: 20 }}
+                  ListEmptyComponent={renderEmptyCard(
+                    'receipt-outline',
+                    '#2563EB',
+                    '#DBEAFE',
+                    t.emptyBillTitle,
+                    t.emptyBillSub,
+                    t.emptyBillBtn
+                  )}
+                />
+              ) : (
+                <FlatList
+                  data={groupedHistory}
+                  keyExtractor={(item) => item.monthKey}
+                  renderItem={renderHistoryGroup}
+                  contentContainerStyle={{ paddingBottom: 20 }}
                   ListEmptyComponent={
-                    <Text style={styles.emptyText}>
-                      Henüz fatura eklenmedi. "+ Ekle" ile elektrik, internet vb. ekleyebilirsin.
-                    </Text>
+                    <View style={styles.emptyCard}>
+                      <Ionicons name="time-outline" size={38} color="#64748B" />
+                      <Text style={[styles.emptyTitle, { marginTop: 10 }]}>Arşiv henüz boş</Text>
+                      <Text style={styles.emptySub}>
+                        Faturalarını "Ödendi" işaretledikçe burada ay ay listelenir.
+                      </Text>
+                    </View>
                   }
                 />
-              </>
-            ) : (
+              )}
+            </>
+          )}
+
+          {/* 3. ABONELİKLERİM SEKMESİ */}
+          {activeTab === 'subs' && (
+            <>
+              <View style={styles.summaryHeroCard}>
+                <View style={styles.summaryHeroTop}>
+                  <Text style={styles.summaryHeroLabel}>ABONELİKLERİM</Text>
+                  <View style={styles.newMonthPill}>
+                    <Text style={styles.newMonthPillText}>{subStats.count} Abonelik</Text>
+                  </View>
+                </View>
+                <Text style={styles.summaryHeroAmount}>{formatMoney(subStats.monthlyTotal)}</Text>
+                <Text style={styles.summaryMeta}>Aylık tahmini toplam abonelik tutarı</Text>
+              </View>
+
               <FlatList
-                data={groupedHistory}
-                keyExtractor={(item) => item.monthKey}
-                renderItem={renderHistoryGroup}
-                contentContainerStyle={{ paddingBottom: 16 }}
-                ListEmptyComponent={
-                  <Text style={styles.emptyText}>Henüz ödenmiş fatura geçmişi yok.</Text>
-                }
+                data={subscriptions}
+                keyExtractor={(item) => item.id}
+                renderItem={renderSubscription}
+                contentContainerStyle={{ paddingBottom: 20 }}
+                ListEmptyComponent={renderEmptyCard(
+                  'repeat-outline',
+                  '#7C3AED',
+                  '#EDE9FE',
+                  t.emptySubTitle,
+                  t.emptySubSub,
+                  t.emptySubBtn
+                )}
               />
-            )}
-          </>
-        )}
+            </>
+          )}
 
-        {activeTab === 'installments' && (
-          <>
-            <View style={styles.statsRow}>
-              <View style={[styles.statBox, { backgroundColor: '#DBEAFE' }]}>
-                <Text style={[styles.statNum, { color: '#1D4ED8' }]}>
-                  {formatMoney(installmentStats.monthlyLoad)}
+          {/* 4. TAKSİTLER SEKMESİ */}
+          {activeTab === 'installments' && (
+            <>
+              <View style={styles.summaryHeroCard}>
+                <View style={styles.summaryHeroTop}>
+                  <Text style={styles.summaryHeroLabel}>AYLIK TAKSİT YÜKÜ</Text>
+                  <View style={styles.newMonthPill}>
+                    <Text style={styles.newMonthPillText}>{installments.length} Plan</Text>
+                  </View>
+                </View>
+                <Text style={styles.summaryHeroAmount}>{formatMoney(installmentStats.monthlyLoad)}</Text>
+                <Text style={styles.summaryMeta}>
+                  Toplam Kalan Borç: {formatMoney(installmentStats.totalRemaining)}
                 </Text>
-                <Text style={[styles.statLabel, { color: '#1E40AF' }]}>Aylık Taksit Yükü</Text>
               </View>
-              <View style={[styles.statBox, { backgroundColor: '#F1F5F9' }]}>
-                <Text style={styles.statNum}>
-                  {formatMoney(installmentStats.totalRemaining)}
-                </Text>
-                <Text style={styles.statLabel}>Toplam Kalan Borç</Text>
+
+              <FlatList
+                data={installments}
+                keyExtractor={(item) => item.id}
+                renderItem={renderInstallment}
+                contentContainerStyle={{ paddingBottom: 20 }}
+                ListEmptyComponent={renderEmptyCard(
+                  'card-outline',
+                  '#059669',
+                  '#D1FAE5',
+                  t.emptyInstTitle,
+                  t.emptyInstSub,
+                  t.emptyInstBtn
+                )}
+              />
+            </>
+          )}
+
+          {/* 5. HESABIM SEKMESİ */}
+          {activeTab === 'account' && (
+            <ScrollView contentContainerStyle={{ paddingBottom: 28 }}>
+              <View style={styles.card}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 14 }}>
+                  <View style={[styles.catIconBox, { backgroundColor: isLoggedIn ? '#DBEAFE' : '#FEF3C7', width: 52, height: 52, borderRadius: 16 }]}>
+                    <Ionicons
+                      name={isLoggedIn ? 'cloud-done' : 'person'}
+                      size={26}
+                      color={isLoggedIn ? '#1D4ED8' : '#B45309'}
+                    />
+                  </View>
+                  <View style={{ marginLeft: 12, flex: 1 }}>
+                    <Text style={styles.cardTitle}>
+                      {isLoggedIn ? session?.user?.email : 'Misafir Kullanıcı'}
+                    </Text>
+                    <Text style={styles.cardSub}>
+                      {isLoggedIn
+                        ? syncText
+                        : 'Veriler yalnızca bu cihazda tutuluyor.'}
+                    </Text>
+                  </View>
+                </View>
+
+                {!isLoggedIn && (
+                  <TouchableOpacity
+                    style={[styles.authSubmitBtn, { marginTop: 4 }]}
+                    onPress={() => setGuestMode(false)}
+                  >
+                    <Text style={styles.authSubmitText}>Bulut Yedekleme İçin Giriş Yap</Text>
+                  </TouchableOpacity>
+                )}
               </View>
-            </View>
 
-            <FlatList
-              data={installments}
-              keyExtractor={(item) => item.id}
-              renderItem={renderInstallment}
-              contentContainerStyle={{ paddingBottom: 16 }}
-              ListEmptyComponent={
-                <Text style={styles.emptyText}>
-                  Aktif taksit bulunmuyor. "+ Ekle" ile taksitli alışverişlerini takip edebilirsin.
-                </Text>
-              }
-            />
-          </>
-        )}
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Para Birimi</Text>
+                <View style={[styles.chipRowWrap, { marginTop: 10 }]}>
+                  {CURRENCIES.map((c) => {
+                    const active = currencyCode === c.code;
+                    return (
+                      <TouchableOpacity
+                        key={c.code}
+                        style={[styles.optChip, active && styles.optChipActive]}
+                        onPress={() => setCurrencyCode(c.code)}
+                      >
+                        <Text style={[styles.optChipText, active && styles.optChipTextActive]}>
+                          {c.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
 
-        {/* Gerçek Google AdMob Banner Reklamı */}
+                <Text style={[styles.cardTitle, { marginTop: 14 }]}>Dil / Language</Text>
+                <View style={[styles.chipRowWrap, { marginTop: 10 }]}>
+                  <TouchableOpacity
+                    style={[styles.optChip, lang === 'tr' && styles.optChipActive]}
+                    onPress={() => setLang('tr')}
+                  >
+                    <Text style={[styles.optChipText, lang === 'tr' && styles.optChipTextActive]}>
+                      Türkçe
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.optChip, lang === 'en' && styles.optChipActive]}
+                    onPress={() => setLang('en')}
+                  >
+                    <Text style={[styles.optChipText, lang === 'en' && styles.optChipTextActive]}>
+                      English
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <View style={styles.card}>
+                <TouchableOpacity
+                  style={styles.accountMenuRow}
+                  onPress={() => Linking.openURL(PRIVACY_URL)}
+                >
+                  <Ionicons name="document-text-outline" size={20} color="#1E3A8A" />
+                  <Text style={styles.accountMenuText}>Gizlilik Politikası</Text>
+                  <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.accountMenuRow, { borderTopWidth: 1, borderTopColor: '#F1F5F9' }]}
+                  onPress={confirmSignOut}
+                >
+                  <Ionicons name="log-out-outline" size={20} color="#1D4ED8" />
+                  <Text style={styles.accountMenuText}>
+                    {isLoggedIn ? 'Çıkış Yap' : 'Giriş Ekranına Dön'}
+                  </Text>
+                  <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                </TouchableOpacity>
+
+                {isLoggedIn && (
+                  <TouchableOpacity
+                    style={[styles.accountMenuRow, { borderTopWidth: 1, borderTopColor: '#F1F5F9' }]}
+                    onPress={confirmDeleteAccount}
+                  >
+                    <Ionicons name="trash-outline" size={20} color="#DC2626" />
+                    <Text style={[styles.accountMenuText, { color: '#DC2626' }]}>
+                      Hesabımı ve Verilerimi Kalıcı Sil
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              <Text style={styles.versionFooter}>Garanti & Bütçe v1.1.0 • Veyrox Studios</Text>
+            </ScrollView>
+          )}
+        </View>
+
+        {/* AdMob Banner */}
         <AdBanner />
+
+        {/* Alt Menü (5 Sekme) */}
+        <View style={styles.bottomNav}>
+          {[
+            { key: 'warranty', label: t.tabs.warranty, icon: 'shield-checkmark' },
+            { key: 'bills', label: t.tabs.bills, icon: 'receipt' },
+            { key: 'subs', label: t.tabs.subs, icon: 'repeat' },
+            { key: 'installments', label: t.tabs.installments, icon: 'card' },
+            { key: 'account', label: t.tabs.account, icon: 'person-circle' },
+          ].map((tabItem) => {
+            const active = activeTab === tabItem.key;
+            return (
+              <TouchableOpacity
+                key={tabItem.key}
+                style={styles.bottomNavItem}
+                onPress={() => setActiveTab(tabItem.key)}
+              >
+                <View style={[styles.bottomNavIndicator, active && styles.bottomNavIndicatorOn]} />
+                <Ionicons
+                  name={active ? tabItem.icon : `${tabItem.icon}-outline`}
+                  size={22}
+                  color={active ? '#2563EB' : '#64748B'}
+                />
+                <Text style={[styles.bottomNavText, active && styles.bottomNavTextActive]}>
+                  {tabItem.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </View>
 
-      {/* HESAP MODALI (Çıkış Yap + Hesabımı Sil) */}
-      <Modal visible={accountModalVisible} animationType="fade" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { margin: 16 }]}>
-            <Text style={styles.modalTitle}>Hesap Bilgileri</Text>
-            <Text style={styles.detailRow}>E-posta: {session.user.email}</Text>
-            <Text style={styles.detailRow}>Durum: {syncText}</Text>
-
-            <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut}>
-              <Text style={styles.signOutText}>Çıkış Yap</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.deleteAccountBtn} onPress={confirmDeleteAccount}>
-              <Text style={styles.deleteAccountText}>Hesabımı ve Verilerimi Kalıcı Sil</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.actionBtn, styles.cancelBtn, { marginTop: 10 }]}
-              onPress={() => setAccountModalVisible(false)}
-            >
-              <Text style={styles.cancelBtnText}>Kapat</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* EKLEME / DÜZENLEME MODALI */}
+      {/* --- EKLE / DÜZENLE MODALI --- */}
       <Modal visible={addModalVisible} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
-          <ScrollView contentContainerStyle={styles.modalScroll}>
-            <View style={styles.modalCard}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
                 {activeTab === 'warranty'
-                  ? 'Yeni Garanti / Bakım Ekle'
+                  ? 'Yeni Garanti / Bakım'
                   : activeTab === 'bills'
                   ? editingBillId
                     ? 'Faturayı Düzenle'
-                    : 'Yeni Aylık Fatura Ekle'
-                  : 'Yeni Taksit Planı Ekle'}
+                    : 'Yeni Aylık Fatura'
+                  : activeTab === 'subs'
+                  ? 'Yeni Abonelik'
+                  : 'Yeni Taksit Planı'}
               </Text>
+              <TouchableOpacity onPress={() => setAddModalVisible(false)}>
+                <Ionicons name="close-circle" size={28} color="#64748B" />
+              </TouchableOpacity>
+            </View>
 
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {/* Garanti Formu */}
               {activeTab === 'warranty' && (
                 <>
-                  <Text style={styles.label}>Ürün veya İş Adı</Text>
+                  <Text style={styles.label}>Ürün veya Bakım Adı</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder="Örn: Buzdolabı, Kombi Bakımı"
+                    placeholder="ör. Çamaşır Makinesi, Kombi Bakımı"
+                    placeholderTextColor="#94A3B8"
                     value={wTitle}
                     onChangeText={setWTitle}
                   />
 
                   <Text style={styles.label}>Kategori</Text>
-                  <View style={styles.optionWrap}>
+                  <View style={styles.chipRowWrap}>
                     {WARRANTY_CATEGORIES.filter((c) => c !== 'Tümü').map((cat) => (
                       <TouchableOpacity
                         key={cat}
-                        style={[styles.optBtn, wCategory === cat && styles.optBtnActive]}
+                        style={[styles.optChip, wCategory === cat && styles.optChipActive]}
                         onPress={() => setWCategory(cat)}
                       >
-                        <Text style={[styles.optText, wCategory === cat && styles.optTextActive]}>
+                        <Text style={[styles.optChipText, wCategory === cat && styles.optChipTextActive]}>
                           {cat}
                         </Text>
                       </TouchableOpacity>
                     ))}
                   </View>
 
-                  <Text style={styles.label}>Fatura / Başlangıç Tarihi (GG.AA.YYYY)</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="02.12.2026"
-                    value={wStartText}
-                    onChangeText={setWStartText}
-                  />
+                  <Text style={styles.label}>Başlangıç Tarihi</Text>
+                  <TouchableOpacity
+                    style={styles.datePickerBtn}
+                    onPress={() => setCalendarConfig({ visible: true, target: 'warranty' })}
+                  >
+                    <Ionicons name="calendar-outline" size={19} color="#2563EB" />
+                    <Text style={styles.datePickerText}>{formatDateTR(wStartDate)}</Text>
+                    <Text style={styles.datePickerHint}>Takvimden Seç</Text>
+                  </TouchableOpacity>
 
-                  <Text style={styles.label}>Garanti / Yenileme Süresi</Text>
-                  <View style={styles.optionWrap}>
-                    {DURATIONS.map((dur) => (
+                  <Text style={styles.label}>Garanti / Bakım Süresi</Text>
+                  <View style={styles.chipRowWrap}>
+                    {DURATIONS.map((d) => (
                       <TouchableOpacity
-                        key={dur.months}
-                        style={[styles.optBtn, wMonths === dur.months && styles.optBtnActive]}
-                        onPress={() => setWMonths(dur.months)}
+                        key={d.months}
+                        style={[styles.optChip, wMonths === d.months && styles.optChipActive]}
+                        onPress={() => setWMonths(d.months)}
                       >
-                        <Text
-                          style={[styles.optText, wMonths === dur.months && styles.optTextActive]}
-                        >
-                          {dur.label}
+                        <Text style={[styles.optChipText, wMonths === d.months && styles.optChipTextActive]}>
+                          {d.label}
                         </Text>
                       </TouchableOpacity>
                     ))}
                   </View>
 
-                  <Text style={styles.label}>Fatura / Garanti Belgesi Fotoğrafı</Text>
-                  <View style={styles.photoBtnRow}>
-                    <TouchableOpacity style={styles.photoBtn} onPress={takeWithCamera}>
-                      <Text style={styles.photoBtnText}>Kamera ile Çek</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={styles.photoBtn} onPress={pickFromGallery}>
-                      <Text style={styles.photoBtnText}>Galeriden Seç</Text>
-                    </TouchableOpacity>
-                  </View>
-                  {wPhotoUri ? (
-                    <View style={styles.previewBox}>
-                      <Image source={{ uri: wPhotoUri }} style={styles.previewImg} />
-                      <TouchableOpacity onPress={() => setWPhotoUri(null)}>
-                        <Text style={styles.removePhotoText}>Fotoğrafı Kaldır</Text>
-                      </TouchableOpacity>
-                    </View>
-                  ) : null}
+                  <ReminderSelector
+                    enabled={wRemindOn}
+                    setEnabled={setWRemindOn}
+                    hour={wRemindHour}
+                    setHour={setWRemindHour}
+                    label="Garanti Bitim Hatırlatıcısı"
+                  />
 
                   <Text style={styles.label}>Not (İsteğe Bağlı)</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder="Servis telefonu, mağaza adı vb."
+                    placeholder="Servis numarası, mağaza vb."
+                    placeholderTextColor="#94A3B8"
                     value={wNote}
                     onChangeText={setWNote}
                   />
+
+                  <Text style={styles.label}>Belge / Fatura Fotoğrafı</Text>
+                  <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+                    <TouchableOpacity style={styles.photoBtn} onPress={takeWithCamera}>
+                      <Ionicons name="camera-outline" size={18} color="#1D4ED8" />
+                      <Text style={styles.photoBtnText}> Kamera</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.photoBtn} onPress={pickFromGallery}>
+                      <Ionicons name="images-outline" size={18} color="#1D4ED8" />
+                      <Text style={styles.photoBtnText}> Galeri</Text>
+                    </TouchableOpacity>
+                  </View>
+                  {wPhotoUri && <Image source={{ uri: wPhotoUri }} style={styles.previewImg} />}
                 </>
               )}
 
+              {/* Fatura Formu */}
               {activeTab === 'bills' && (
                 <>
-                  <Text style={styles.label}>Fatura / Abonelik Adı</Text>
+                  <Text style={styles.label}>Fatura Adı</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder="Örn: Ev Doğalgaz, Netflix"
+                    placeholder="ör. Elektrik, Doğalgaz, Ev İnterneti"
+                    placeholderTextColor="#94A3B8"
                     value={bTitle}
                     onChangeText={setBTitle}
                   />
 
-                  <Text style={styles.label}>Tür</Text>
-                  <View style={styles.optionWrap}>
-                    {BILL_CATEGORIES.map((cat) => (
-                      <TouchableOpacity
-                        key={cat}
-                        style={[styles.optBtn, bCategory === cat && styles.optBtnActive]}
-                        onPress={() => setBCategory(cat)}
-                      >
-                        <Text style={[styles.optText, bCategory === cat && styles.optTextActive]}>
-                          {cat}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
+                  <Text style={styles.label}>Kategori & Simge</Text>
+                  <View style={styles.chipRowWrap}>
+                    {BILL_CATEGORIES.map((cat) => {
+                      const ic = BILL_ICON_MAP[cat] || BILL_ICON_MAP.Diğer;
+                      const active = bCategory === cat;
+                      return (
+                        <TouchableOpacity
+                          key={cat}
+                          style={[styles.iconOptChip, active && styles.optChipActive]}
+                          onPress={() => setBCategory(cat)}
+                        >
+                          <Ionicons name={ic.icon} size={15} color={active ? '#1D4ED8' : ic.color} />
+                          <Text style={[styles.optChipText, { marginLeft: 5 }, active && styles.optChipTextActive]}>
+                            {cat}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
 
-                  <Text style={styles.label}>Tutar (₺)</Text>
+                  <Text style={styles.label}>Tutar ({currencyObj.symbol})</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder="Örn: 650"
+                    placeholder="ör. 850"
+                    placeholderTextColor="#94A3B8"
                     keyboardType="numeric"
                     value={bAmount}
                     onChangeText={setBAmount}
                   />
 
-                  <Text style={styles.label}>Her Ayın Son Ödeme Günü (1-31)</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Örn: 15"
-                    keyboardType="numeric"
-                    value={bDueDay}
-                    onChangeText={setBDueDay}
+                  <Text style={styles.label}>Son Ödeme Günü</Text>
+                  <TouchableOpacity
+                    style={styles.datePickerBtn}
+                    onPress={() => setCalendarConfig({ visible: true, target: 'bill' })}
+                  >
+                    <Ionicons name="calendar-outline" size={19} color="#2563EB" />
+                    <Text style={styles.datePickerText}>
+                      Her ayın {bDueDate.getDate()}. günü ({formatDateTR(bDueDate)})
+                    </Text>
+                  </TouchableOpacity>
+
+                  <ReminderSelector
+                    enabled={bRemindOn}
+                    setEnabled={setBRemindOn}
+                    hour={bRemindHour}
+                    setHour={setBRemindHour}
+                    label="Ödeme Günü Hatırlatıcısı"
                   />
                 </>
               )}
 
+              {/* Abonelik Formu */}
+              {activeTab === 'subs' && (
+                <>
+                  <Text style={styles.label}>Abonelik Adı</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="ör. Video Platformu, Müzik Üyeliği"
+                    placeholderTextColor="#94A3B8"
+                    value={sTitle}
+                    onChangeText={setSTitle}
+                  />
+
+                  <Text style={styles.label}>Tür & Renkli Simge</Text>
+                  <View style={styles.chipRowWrap}>
+                    {SUB_CATEGORIES.map((cat) => {
+                      const ic = SUB_ICON_MAP[cat] || SUB_ICON_MAP.Diğer;
+                      const active = sCategory === cat;
+                      return (
+                        <TouchableOpacity
+                          key={cat}
+                          style={[styles.iconOptChip, active && styles.optChipActive]}
+                          onPress={() => setSCategory(cat)}
+                        >
+                          <Ionicons name={ic.icon} size={15} color={active ? '#1D4ED8' : ic.color} />
+                          <Text style={[styles.optChipText, { marginLeft: 5 }, active && styles.optChipTextActive]}>
+                            {cat}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  <Text style={styles.label}>Ücret ({currencyObj.symbol})</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="ör. 199"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                    value={sAmount}
+                    onChangeText={setSAmount}
+                  />
+
+                  <Text style={styles.label}>Ödeme Sıklığı</Text>
+                  <View style={styles.chipRowWrap}>
+                    <TouchableOpacity
+                      style={[styles.optChip, sCycle === 'monthly' && styles.optChipActive]}
+                      onPress={() => setSCycle('monthly')}
+                    >
+                      <Text style={[styles.optChipText, sCycle === 'monthly' && styles.optChipTextActive]}>
+                        Aylık
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.optChip, sCycle === 'yearly' && styles.optChipActive]}
+                      onPress={() => setSCycle('yearly')}
+                    >
+                      <Text style={[styles.optChipText, sCycle === 'yearly' && styles.optChipTextActive]}>
+                        Yıllık
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <Text style={styles.label}>Yenileme Günü</Text>
+                  <TouchableOpacity
+                    style={styles.datePickerBtn}
+                    onPress={() => setCalendarConfig({ visible: true, target: 'sub' })}
+                  >
+                    <Ionicons name="calendar-outline" size={19} color="#2563EB" />
+                    <Text style={styles.datePickerText}>
+                      Her ayın {sRenewDate.getDate()}. günü
+                    </Text>
+                  </TouchableOpacity>
+
+                  <ReminderSelector
+                    enabled={sRemindOn}
+                    setEnabled={setSRemindOn}
+                    hour={sRemindHour}
+                    setHour={setSRemindHour}
+                    label="Yenileme Hatırlatıcısı"
+                  />
+                </>
+              )}
+
+              {/* Taksit Formu */}
               {activeTab === 'installments' && (
                 <>
                   <Text style={styles.label}>Ürün / Harcama Adı</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder="Örn: Televizyon, Laptop"
+                    placeholder="ör. Dizüstü Bilgisayar, Mobilya"
+                    placeholderTextColor="#94A3B8"
                     value={iTitle}
                     onChangeText={setITitle}
                   />
 
-                  <Text style={styles.label}>Aylık Taksit Tutarı (₺)</Text>
+                  <Text style={styles.label}>Aylık Taksit Tutarı ({currencyObj.symbol})</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder="Örn: 2500"
+                    placeholder="ör. 2500"
+                    placeholderTextColor="#94A3B8"
                     keyboardType="numeric"
                     value={iMonthly}
                     onChangeText={setIMonthly}
                   />
 
-                  <Text style={styles.label}>Toplam Taksit Sayısı</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Örn: 6"
-                    keyboardType="numeric"
-                    value={iTotal}
-                    onChangeText={setITotal}
-                  />
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.label}>Toplam Taksit</Text>
+                      <TextInput
+                        style={styles.input}
+                        keyboardType="numeric"
+                        value={iTotal}
+                        onChangeText={setITotal}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.label}>Ödenen</Text>
+                      <TextInput
+                        style={styles.input}
+                        keyboardType="numeric"
+                        value={iPaid}
+                        onChangeText={setIPaid}
+                      />
+                    </View>
+                  </View>
 
-                  <Text style={styles.label}>Şimdiye Kadar Ödenen Taksit Sayısı</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Örn: 0"
-                    keyboardType="numeric"
-                    value={iPaid}
-                    onChangeText={setIPaid}
+                  <Text style={styles.label}>Aylık Ödeme Günü</Text>
+                  <TouchableOpacity
+                    style={styles.datePickerBtn}
+                    onPress={() => setCalendarConfig({ visible: true, target: 'inst' })}
+                  >
+                    <Ionicons name="calendar-outline" size={19} color="#2563EB" />
+                    <Text style={styles.datePickerText}>Her ayın {iDueDate.getDate()}. günü</Text>
+                  </TouchableOpacity>
+
+                  <ReminderSelector
+                    enabled={iRemindOn}
+                    setEnabled={setIRemindOn}
+                    hour={iRemindHour}
+                    setHour={setIRemindHour}
+                    label="Taksit Günü Hatırlatıcısı"
                   />
                 </>
               )}
 
               {errorText ? <Text style={styles.errorText}>{errorText}</Text> : null}
 
-              <View style={styles.modalActions}>
-                <TouchableOpacity
-                  style={[styles.actionBtn, styles.cancelBtn]}
-                  onPress={() => {
-                    setEditingBillId(null);
-                    setAddModalVisible(false);
-                  }}
-                >
-                  <Text style={styles.cancelBtnText}>Vazgeç</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.actionBtn, styles.saveBtn]}
-                  onPress={handleSave}
-                  disabled={savingRecord}
-                >
-                  {savingRecord ? (
-                    <ActivityIndicator color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.saveBtnText}>Kaydet</Text>
-                  )}
-                </TouchableOpacity>
-              </View>
-            </View>
-          </ScrollView>
+              <TouchableOpacity
+                style={[styles.authSubmitBtn, { marginTop: 8, marginBottom: 20 }, savingRecord && { opacity: 0.7 }]}
+                onPress={handleSave}
+                disabled={savingRecord}
+              >
+                {savingRecord ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.authSubmitText}>Kaydet</Text>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
         </View>
       </Modal>
 
-      {/* GARANTİ DETAY & BELGE PAYLAŞMA MODALI */}
+      {/* --- TAKVİM MODALI --- */}
+      <CalendarModal
+        visible={calendarConfig.visible}
+        initialDate={
+          calendarConfig.target === 'warranty'
+            ? wStartDate
+            : calendarConfig.target === 'bill'
+            ? bDueDate
+            : calendarConfig.target === 'sub'
+            ? sRenewDate
+            : iDueDate
+        }
+        title={
+          calendarConfig.target === 'warranty'
+            ? 'Başlangıç Tarihi Seç'
+            : calendarConfig.target === 'bill'
+            ? 'Son Ödeme Günü Seç'
+            : calendarConfig.target === 'sub'
+            ? 'Yenileme Günü Seç'
+            : 'Taksit Ödeme Günü Seç'
+        }
+        onClose={() => setCalendarConfig((c) => ({ ...c, visible: false }))}
+        onSelectDate={(date) => {
+          if (calendarConfig.target === 'warranty') setWStartDate(date);
+          else if (calendarConfig.target === 'bill') setBDueDate(date);
+          else if (calendarConfig.target === 'sub') setSRenewDate(date);
+          else setIDueDate(date);
+        }}
+      />
+
+      {/* --- GARANTİ DETAY + PAYLAŞ + YAZDIR / PDF MODALI --- */}
       <Modal visible={!!selectedWarranty} animationType="fade" transparent>
         <View style={styles.modalOverlay}>
-          {selectedWarranty && (
-            <ScrollView contentContainerStyle={styles.modalScroll}>
-              <View style={styles.modalCard}>
-                <Text style={styles.modalTitle}>{selectedWarranty.title}</Text>
-                <Text style={styles.detailRow}>Kategori: {selectedWarranty.category}</Text>
-                <Text style={styles.detailRow}>
+          <View style={styles.detailCard}>
+            {selectedWarranty && (
+              <ScrollView>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>{selectedWarranty.title}</Text>
+                  <TouchableOpacity onPress={() => setSelectedWarranty(null)}>
+                    <Ionicons name="close-circle" size={28} color="#64748B" />
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={styles.detailMeta}>
+                  Kategori: {selectedWarranty.category} • Süre: {selectedWarranty.durationLabel}
+                </Text>
+                <Text style={styles.detailMeta}>
                   Başlangıç: {formatDateTR(selectedWarranty.startDate)}
                 </Text>
-                <Text style={styles.detailRow}>
-                  Bitiş: {formatDateTR(selectedWarranty.endDate)} ({selectedWarranty.durationLabel})
-                </Text>
-                <Text style={styles.detailRow}>
-                  Durum: {getWarrantyStatus(getDaysLeft(selectedWarranty.endDate)).badge}
+                <Text style={styles.detailMeta}>
+                  Bitiş: {formatDateTR(selectedWarranty.endDate)}
                 </Text>
                 {selectedWarranty.note ? (
-                  <Text style={styles.detailRow}>Not: {selectedWarranty.note}</Text>
+                  <Text style={styles.detailNote}>Not: {selectedWarranty.note}</Text>
                 ) : null}
 
                 {detailPhotoUrl ? (
-                  <View style={{ marginTop: 10 }}>
-                    <Text style={styles.label}>Ekli Fatura / Garanti Belgesi</Text>
-                    <Image
-                      source={{ uri: detailPhotoUrl }}
-                      style={styles.detailImg}
-                      resizeMode="contain"
-                    />
-                    {selectedWarranty.photoUri ? (
-                      <TouchableOpacity
-                        style={styles.shareDocBtn}
-                        onPress={() => shareWarrantyDoc(selectedWarranty.photoUri)}
-                      >
-                        <Text style={styles.shareDocText}>Belgeyi Paylaş (WhatsApp / Mail)</Text>
-                      </TouchableOpacity>
-                    ) : null}
-                  </View>
-                ) : (
-                  <Text style={styles.noPhotoText}>Bu kayda henüz belge fotoğrafı eklenmemiş.</Text>
-                )}
+                  <Image source={{ uri: detailPhotoUrl }} style={styles.detailImg} />
+                ) : null}
 
-                <View style={styles.modalActions}>
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
                   <TouchableOpacity
-                    style={[styles.actionBtn, styles.deleteBtn]}
-                    onPress={() => deleteWarranty(selectedWarranty)}
+                    style={[styles.actionWideBtn, { backgroundColor: '#2563EB' }]}
+                    onPress={() => printWarrantyDoc(selectedWarranty, detailPhotoUrl)}
                   >
-                    <Text style={styles.deleteBtnText}>Kaydı Sil</Text>
+                    <Ionicons name="print-outline" size={18} color="#FFFFFF" />
+                    <Text style={styles.actionWideBtnText}> Yazdır / PDF</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.actionBtn, styles.saveBtn]}
-                    onPress={() => setSelectedWarranty(null)}
-                  >
-                    <Text style={styles.saveBtnText}>Kapat</Text>
-                  </TouchableOpacity>
+                  {selectedWarranty.photoUri || detailPhotoUrl ? (
+                    <TouchableOpacity
+                      style={[styles.actionWideBtn, { backgroundColor: '#059669' }]}
+                      onPress={() => shareWarrantyDoc(selectedWarranty.photoUri || detailPhotoUrl)}
+                    >
+                      <Ionicons name="share-social-outline" size={18} color="#FFFFFF" />
+                      <Text style={styles.actionWideBtnText}> Paylaş</Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
-              </View>
-            </ScrollView>
-          )}
+
+                <TouchableOpacity
+                  style={styles.detailDeleteBtn}
+                  onPress={() => deleteWarranty(selectedWarranty)}
+                >
+                  <Ionicons name="trash-outline" size={17} color="#DC2626" />
+                  <Text style={styles.detailDeleteText}> Kaydı Sil</Text>
+                </TouchableOpacity>
+              </ScrollView>
+            )}
+          </View>
         </View>
       </Modal>
     </SafeAreaView>
@@ -1477,304 +2371,546 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
-  },
+  safe: { flex: 1, backgroundColor: '#0F172A' },
   centerBox: { justifyContent: 'center', alignItems: 'center' },
-  authContainer: { flexGrow: 1, justifyContent: 'center', padding: 20 },
+  container: { flex: 1, backgroundColor: '#EEF2F7' },
+
+  // --- Auth Screen (Rich Navy/Blue) ---
+  authSafe: { flex: 1, backgroundColor: '#0F172A' },
+  authGlowTop: {
+    position: 'absolute',
+    top: -120,
+    right: -100,
+    width: 320,
+    height: 320,
+    borderRadius: 160,
+    backgroundColor: 'rgba(37, 99, 235, 0.35)',
+  },
+  authGlowBottom: {
+    position: 'absolute',
+    bottom: -140,
+    left: -120,
+    width: 340,
+    height: 340,
+    borderRadius: 170,
+    backgroundColor: 'rgba(14, 165, 233, 0.22)',
+  },
+  authContainer: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    padding: 20,
+    paddingTop: 42,
+    paddingBottom: 28,
+  },
+  authHero: { alignItems: 'center', marginBottom: 24 },
+  authLogoBadge: {
+    width: 74,
+    height: 74,
+    borderRadius: 22,
+    backgroundColor: '#2563EB',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 14,
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.28)',
+    elevation: 8,
+  },
+  authHeroTitle: { fontSize: 28, fontWeight: '800', color: '#FFFFFF' },
+  authHeroSub: {
+    fontSize: 14,
+    color: '#BFDBFE',
+    textAlign: 'center',
+    marginTop: 6,
+    paddingHorizontal: 16,
+    lineHeight: 20,
+  },
   authCard: {
     backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 22,
+    elevation: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.22,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+  },
+  authSegment: {
+    flexDirection: 'row',
+    backgroundColor: '#E2E8F0',
+    borderRadius: 14,
+    padding: 4,
+    marginBottom: 16,
+  },
+  authSegBtn: { flex: 1, paddingVertical: 10, borderRadius: 11, alignItems: 'center' },
+  authSegBtnActive: { backgroundColor: '#FFFFFF', elevation: 2 },
+  authSegText: { fontSize: 14, fontWeight: '700', color: '#475569' },
+  authSegTextActive: { color: '#1D4ED8' },
+  authSubmitBtn: {
+    backgroundColor: '#2563EB',
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  authSubmitText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  authDividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 14,
+  },
+  authDividerLine: { flex: 1, height: 1, backgroundColor: '#E2E8F0' },
+  authDividerText: { marginHorizontal: 10, fontSize: 12, color: '#64748B', fontWeight: '600' },
+  googleBtn: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    borderRadius: 14,
+    paddingVertical: 12,
+    marginBottom: 10,
+  },
+  googleBtnText: { color: '#0F172A', fontSize: 14, fontWeight: '700' },
+  guestBtn: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1.5,
+    borderColor: '#BFDBFE',
+    borderRadius: 14,
+    paddingVertical: 12,
+  },
+  guestBtnText: { color: '#1E3A8A', fontSize: 14, fontWeight: '700' },
+  authFooter: { alignItems: 'center', marginTop: 22 },
+  authPrivacyLink: { color: '#93C5FD', fontSize: 13, fontWeight: '600', textDecorationLine: 'underline' },
+  authStudioTag: { color: 'rgba(255,255,255,0.55)', fontSize: 12, marginTop: 6 },
+
+  // --- Hero Banner ---
+  heroBanner: {
+    backgroundColor: '#1E3A8A',
+    paddingHorizontal: 18,
+    paddingTop: Platform.OS === 'android' ? 14 : 10,
+    paddingBottom: 18,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    overflow: 'hidden',
+    elevation: 6,
+  },
+  heroGlowRight: {
+    position: 'absolute',
+    top: -40,
+    right: -30,
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    backgroundColor: 'rgba(56, 189, 248, 0.25)',
+  },
+  heroTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: '#2563EB',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.3)',
+  },
+  heroTitle: { fontSize: 21, fontWeight: '800', color: '#FFFFFF' },
+  heroSub: { fontSize: 12, color: '#BFDBFE', marginTop: 1 },
+  heroAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 999,
+    elevation: 2,
+  },
+  heroAddText: { color: '#1D4ED8', fontWeight: '800', fontSize: 14, marginLeft: 3 },
+
+  contentArea: { flex: 1, paddingHorizontal: 14, paddingTop: 14 },
+
+  // --- Stats & Summary Hero ---
+  statsRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  statCard: {
+    flex: 1,
     borderRadius: 16,
-    padding: 20,
+    paddingVertical: 12,
+    alignItems: 'center',
+    elevation: 2,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  statNum: { fontSize: 22, fontWeight: '800' },
+  statLabel: { fontSize: 11, fontWeight: '700', color: '#475569', marginTop: 2 },
+
+  summaryHeroCard: {
+    backgroundColor: '#0F172A',
+    borderRadius: 20,
+    padding: 18,
+    marginBottom: 12,
+    elevation: 4,
+  },
+  summaryHeroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  summaryHeroLabel: { fontSize: 11, fontWeight: '700', color: '#93C5FD', letterSpacing: 0.6 },
+  summaryHeroAmount: { fontSize: 28, fontWeight: '800', color: '#FFFFFF', marginBottom: 8 },
+  summaryTrack: { height: 8, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 4, overflow: 'hidden', marginBottom: 8 },
+  summaryFill: { height: '100%', backgroundColor: '#34D399', borderRadius: 4 },
+  summaryBottomRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  summaryMeta: { fontSize: 12, color: '#CBD5E1', fontWeight: '600' },
+  newMonthPill: {
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  newMonthPillText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
+
+  // --- Search & Chips ---
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    marginBottom: 10,
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  authBrand: { fontSize: 24, fontWeight: '700', color: '#0F172A', textAlign: 'center' },
-  authSub: {
-    fontSize: 13,
-    color: '#64748B',
-    textAlign: 'center',
-    marginTop: 6,
-    marginBottom: 16,
-  },
-  authSubmitBtn: {
-    backgroundColor: '#2563EB',
-    paddingVertical: 13,
-    borderRadius: 10,
-    alignItems: 'center',
-    marginTop: 16,
-  },
-  authSubmitText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
-  infoText: { color: '#15803D', fontSize: 12, marginTop: 8, fontWeight: '600' },
-
-  container: { flex: 1, paddingHorizontal: 16, paddingTop: 12 },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  appTitle: { fontSize: 20, fontWeight: '700', color: '#0F172A' },
-  appSubtitle: { fontSize: 11, color: '#64748B', marginTop: 2 },
-  accountBtn: {
-    backgroundColor: '#E2E8F0',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 10,
-  },
-  accountBtnText: { color: '#334155', fontWeight: '700', fontSize: 13 },
-  addBtn: {
-    backgroundColor: '#2563EB',
+  searchInput: { flex: 1, paddingVertical: 10, fontSize: 14, color: '#0F172A' },
+  chip: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 10,
+    paddingVertical: 8,
+    borderRadius: 999,
+    marginRight: 8,
+    justifyContent: 'center',
   },
-  addBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
+  chipActive: { backgroundColor: '#1E3A8A', borderColor: '#1E3A8A' },
+  chipText: { fontSize: 12, fontWeight: '700', color: '#475569' },
+  chipTextActive: { color: '#FFFFFF' },
 
-  signOutBtn: {
-    backgroundColor: '#EFF6FF',
-    paddingVertical: 11,
-    borderRadius: 10,
-    alignItems: 'center',
-    marginTop: 12,
-  },
-  signOutText: { color: '#1D4ED8', fontWeight: '700', fontSize: 14 },
-  deleteAccountBtn: {
-    backgroundColor: '#FEE2E2',
-    paddingVertical: 11,
-    borderRadius: 10,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  deleteAccountText: { color: '#DC2626', fontWeight: '700', fontSize: 13 },
-
-  tabBar: {
+  subTabBar: {
     flexDirection: 'row',
     backgroundColor: '#E2E8F0',
     borderRadius: 12,
     padding: 4,
-    marginBottom: 12,
-  },
-  tabBtn: { flex: 1, paddingVertical: 8, borderRadius: 9, alignItems: 'center' },
-  tabBtnActive: { backgroundColor: '#FFFFFF' },
-  tabText: { fontSize: 13, fontWeight: '600', color: '#475569' },
-  tabTextActive: { color: '#0F172A', fontWeight: '700' },
-
-  subTabRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
-  subTabBtn: {
-    flex: 1,
-    paddingVertical: 7,
-    borderRadius: 8,
-    backgroundColor: '#E2E8F0',
-    alignItems: 'center',
-  },
-  subTabBtnActive: { backgroundColor: '#0F172A' },
-  subTabText: { fontSize: 12, fontWeight: '600', color: '#334155' },
-  subTabTextActive: { color: '#FFFFFF' },
-
-  resetMonthBtn: {
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    borderRadius: 8,
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-    marginBottom: 10,
-    alignItems: 'center',
-  },
-  resetMonthText: { fontSize: 11, fontWeight: '600', color: '#1D4ED8' },
-
-  historyHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-    paddingBottom: 8,
-    marginBottom: 8,
-  },
-  historyMonthTitle: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
-  historyMonthTotal: { fontSize: 15, fontWeight: '700', color: '#15803D' },
-  historyRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 5,
-  },
-  historyItemTitle: { fontSize: 13, fontWeight: '600', color: '#334155' },
-  historyItemSub: { fontSize: 11, color: '#64748B' },
-  historyItemAmount: { fontSize: 13, fontWeight: '700', color: '#0F172A' },
-
-  statsRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  statBox: {
-    flex: 1,
-    backgroundColor: '#E2E8F0',
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 6,
-    alignItems: 'center',
-  },
-  statNum: { fontSize: 16, fontWeight: '700', color: '#0F172A' },
-  statLabel: { fontSize: 11, color: '#475569', marginTop: 2 },
-
-  searchInput: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 14,
-    color: '#0F172A',
     marginBottom: 10,
   },
-  catChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-    backgroundColor: '#E2E8F0',
-    marginRight: 8,
-    height: 34,
-    justifyContent: 'center',
-  },
-  catChipActive: { backgroundColor: '#0F172A' },
-  catChipText: { fontSize: 13, color: '#334155', fontWeight: '600' },
-  catChipTextActive: { color: '#FFFFFF' },
+  subTabBtn: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 9 },
+  subTabActive: { backgroundColor: '#FFFFFF', elevation: 1 },
+  subTabText: { fontSize: 12, fontWeight: '700', color: '#475569' },
+  subTabTextActive: { color: '#1D4ED8' },
 
+  // --- Cards ---
   card: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
+    borderRadius: 18,
     padding: 14,
     marginBottom: 10,
     borderWidth: 1,
     borderColor: '#E2E8F0',
+    elevation: 2,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
   },
-  cardPaid: { opacity: 0.72, backgroundColor: '#F8FAFC' },
-  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  cardPaid: { opacity: 0.72 },
+  cardTop: { flexDirection: 'row', alignItems: 'center' },
+  catIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   cardTitle: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
+  cardSub: { fontSize: 12, color: '#64748B', marginTop: 2 },
   strikeText: { textDecorationLine: 'line-through', color: '#64748B' },
-  cardSub: { fontSize: 12, color: '#64748B', marginTop: 3 },
+  badge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  badgeText: { fontSize: 11, fontWeight: '700' },
+  amountText: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
   cardFooterRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 8,
-  },
-  cardNote: { fontSize: 12, color: '#475569', flex: 1, paddingRight: 8 },
-  docTag: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#1D4ED8',
-    backgroundColor: '#DBEAFE',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  amountText: { fontSize: 16, fontWeight: '700', color: '#0F172A' },
-  badge: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8 },
-  badgeText: { fontSize: 11, fontWeight: '700' },
-
-  progressTrack: {
-    height: 8,
-    backgroundColor: '#E2E8F0',
-    borderRadius: 6,
-    overflow: 'hidden',
     marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
   },
-  progressFill: { height: '100%', backgroundColor: '#2563EB', borderRadius: 6 },
-  remainingLabel: { fontSize: 12, color: '#475569' },
-
+  cardNote: { fontSize: 12, color: '#64748B', flex: 1 },
+  docTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  docTagText: { fontSize: 11, fontWeight: '700', color: '#1D4ED8' },
   inlineActions: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 10,
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
   },
-  smallBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+  smallBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10 },
   btnPaid: { backgroundColor: '#DCFCE7' },
-  btnUnpaid: { backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE' },
+  btnUnpaid: { backgroundColor: '#2563EB' },
   btnPrimarySmall: { backgroundColor: '#2563EB' },
   smallBtnText: { fontSize: 12, fontWeight: '700' },
   txtPaid: { color: '#15803D' },
-  txtUnpaid: { color: '#1D4ED8' },
-  smallEditBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: '#F1F5F9',
-  },
-  smallEditText: { fontSize: 12, fontWeight: '700', color: '#334155' },
-  smallDeleteBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: '#FEE2E2',
-  },
+  txtUnpaid: { color: '#FFFFFF' },
+  smallEditBtn: { backgroundColor: '#EFF6FF', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 10 },
+  smallEditText: { fontSize: 12, fontWeight: '700', color: '#1D4ED8' },
+  smallDeleteBtn: { backgroundColor: '#FEE2E2', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 10 },
   smallDeleteText: { fontSize: 12, fontWeight: '700', color: '#DC2626' },
 
-  emptyText: {
-    textAlign: 'center',
-    color: '#64748B',
-    marginTop: 32,
-    fontSize: 14,
-    paddingHorizontal: 16,
-  },
+  progressTrack: { height: 8, backgroundColor: '#E2E8F0', borderRadius: 4, marginTop: 12, overflow: 'hidden' },
+  progressFill: { height: '100%', backgroundColor: '#2563EB', borderRadius: 4 },
+  remainingLabel: { fontSize: 12, color: '#64748B' },
 
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.5)', justifyContent: 'center' },
-  modalScroll: { flexGrow: 1, justifyContent: 'center', padding: 16 },
-  modalCard: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 18 },
-  modalTitle: { fontSize: 18, fontWeight: '700', color: '#0F172A', marginBottom: 10 },
-  label: { fontSize: 12, fontWeight: '600', color: '#475569', marginTop: 8, marginBottom: 4 },
-  input: {
+  historyHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  historyMonthTitle: { fontSize: 15, fontWeight: '800', color: '#1E3A8A' },
+  historyMonthTotal: { fontSize: 15, fontWeight: '800', color: '#0F172A' },
+  historyRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#F1F5F9' },
+  historyItemTitle: { fontSize: 13, fontWeight: '700', color: '#0F172A' },
+  historyItemSub: { fontSize: 11, color: '#64748B' },
+  historyItemAmount: { fontSize: 13, fontWeight: '800', color: '#0F172A' },
+
+  // --- Empty State Card ---
+  emptyCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 28,
+    alignItems: 'center',
+    marginTop: 16,
     borderWidth: 1,
+    borderColor: '#E2E8F0',
+    elevation: 2,
+  },
+  emptyIconCircle: {
+    width: 72,
+    height: 72,
+    borderRadius: 24,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  emptyTitle: { fontSize: 17, fontWeight: '800', color: '#0F172A', marginBottom: 6, textAlign: 'center' },
+  emptySub: { fontSize: 13, color: '#64748B', textAlign: 'center', lineHeight: 19, marginBottom: 18 },
+  emptyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#2563EB',
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 14,
+  },
+  emptyBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+
+  // --- Bottom Nav (5 Tabs) ---
+  bottomNav: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#CBD5E1',
+    paddingBottom: Platform.OS === 'ios' ? 8 : 6,
+    paddingTop: 2,
+    elevation: 10,
+  },
+  bottomNavItem: { flex: 1, alignItems: 'center', paddingVertical: 4 },
+  bottomNavIndicator: { width: 28, height: 3, borderRadius: 2, backgroundColor: 'transparent', marginBottom: 4 },
+  bottomNavIndicatorOn: { backgroundColor: '#2563EB' },
+  bottomNavText: { fontSize: 10, fontWeight: '700', color: '#64748B', marginTop: 2 },
+  bottomNavTextActive: { color: '#2563EB' },
+
+  // --- Account Tab ---
+  accountMenuRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14 },
+  accountMenuText: { flex: 1, marginLeft: 12, fontSize: 14, fontWeight: '700', color: '#0F172A' },
+  versionFooter: { textAlign: 'center', fontSize: 12, color: '#94A3B8', marginTop: 8 },
+
+  // --- Forms & Modals ---
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.6)', justifyContent: 'flex-end' },
+  modalSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    padding: 20,
+    maxHeight: '90%',
+  },
+  detailCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 20,
+    margin: 18,
+    maxHeight: '85%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  modalTitle: { fontSize: 18, fontWeight: '800', color: '#0F172A', flex: 1 },
+  label: { fontSize: 13, fontWeight: '700', color: '#334155', marginBottom: 6, marginTop: 8 },
+  input: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1.5,
     borderColor: '#CBD5E1',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
     fontSize: 14,
     color: '#0F172A',
+    marginBottom: 6,
   },
-  optionWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  optBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: '#F1F5F9' },
-  optBtnActive: { backgroundColor: '#2563EB' },
-  optText: { fontSize: 12, color: '#334155', fontWeight: '600' },
-  optTextActive: { color: '#FFFFFF' },
+  chipRowWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
+  optChip: {
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  iconOptChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  optChipActive: { backgroundColor: '#EFF6FF', borderColor: '#2563EB' },
+  optChipText: { fontSize: 12, fontWeight: '700', color: '#475569' },
+  optChipTextActive: { color: '#1D4ED8' },
+  datePickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1.5,
+    borderColor: '#BFDBFE',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 8,
+  },
+  datePickerText: { flex: 1, marginLeft: 10, fontSize: 14, fontWeight: '700', color: '#1E3A8A' },
+  datePickerHint: { fontSize: 11, fontWeight: '700', color: '#2563EB' },
 
-  photoBtnRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  // --- Reminder Selector ---
+  reminderBox: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 14,
+    padding: 12,
+    marginVertical: 8,
+  },
+  reminderToggleRow: { flexDirection: 'row', gap: 8 },
+  reminderToggleBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+  },
+  reminderToggleActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
+  reminderToggleOff: { backgroundColor: '#FEF2F2', borderColor: '#FCA5A5' },
+  reminderToggleText: { fontSize: 12, fontWeight: '700', color: '#475569' },
+  reminderSubLabel: { fontSize: 12, fontWeight: '700', color: '#475569' },
+  hourChip: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+    marginRight: 8,
+  },
+  hourChipActive: { backgroundColor: '#1E3A8A', borderColor: '#1E3A8A' },
+  hourChipText: { fontSize: 12, fontWeight: '700', color: '#334155' },
+
+  // --- Calendar Modal ---
+  calOverlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.6)', justifyContent: 'center', padding: 20 },
+  calCard: { backgroundColor: '#FFFFFF', borderRadius: 22, padding: 18 },
+  calHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  calModalTitle: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
+  calNav: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  calNavBtn: { backgroundColor: '#EFF6FF', padding: 8, borderRadius: 10 },
+  calMonthText: { fontSize: 15, fontWeight: '800', color: '#1E3A8A' },
+  calWeekRow: { flexDirection: 'row', marginBottom: 6 },
+  calWeekText: { flex: 1, textAlign: 'center', fontSize: 12, fontWeight: '700', color: '#64748B' },
+  calGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  calCell: {
+    width: '14.28%',
+    aspectRatio: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 10,
+  },
+  calCellToday: { backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#93C5FD' },
+  calCellSelected: { backgroundColor: '#2563EB' },
+  calCellText: { fontSize: 14, color: '#0F172A', fontWeight: '600' },
+
   photoBtn: {
     flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
     backgroundColor: '#EFF6FF',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: '#BFDBFE',
-    paddingVertical: 9,
-    borderRadius: 8,
-    alignItems: 'center',
+    paddingVertical: 11,
+    borderRadius: 12,
   },
-  photoBtnText: { fontSize: 12, fontWeight: '700', color: '#1D4ED8' },
-  previewBox: { marginTop: 8, alignItems: 'center' },
-  previewImg: { width: '100%', height: 140, borderRadius: 8, backgroundColor: '#F1F5F9' },
-  removePhotoText: { color: '#DC2626', fontSize: 12, fontWeight: '600', marginTop: 4 },
-  detailImg: { width: '100%', height: 220, borderRadius: 10, backgroundColor: '#F1F5F9', marginTop: 4 },
-  shareDocBtn: {
-    marginTop: 8,
-    backgroundColor: '#DCFCE7',
-    paddingVertical: 9,
-    borderRadius: 8,
+  photoBtnText: { fontSize: 13, fontWeight: '700', color: '#1D4ED8' },
+  previewImg: { width: '100%', height: 150, borderRadius: 12, marginBottom: 10 },
+  detailMeta: { fontSize: 13, color: '#334155', marginBottom: 4 },
+  detailNote: { fontSize: 13, color: '#475569', backgroundColor: '#F8FAFC', padding: 10, borderRadius: 10, marginTop: 6 },
+  detailImg: { width: '100%', height: 220, borderRadius: 14, marginTop: 12, backgroundColor: '#F1F5F9' },
+  actionWideBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
+    paddingVertical: 12,
+    borderRadius: 12,
   },
-  shareDocText: { color: '#15803D', fontSize: 13, fontWeight: '700' },
-  noPhotoText: { fontSize: 12, color: '#94A3B8', marginTop: 8, fontStyle: 'italic' },
+  actionWideBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  detailDeleteBtn: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#FEE2E2',
+    paddingVertical: 11,
+    borderRadius: 12,
+    marginTop: 10,
+  },
+  detailDeleteText: { color: '#DC2626', fontSize: 13, fontWeight: '700' },
 
-  errorText: { color: '#DC2626', fontSize: 12, marginTop: 8 },
-  detailRow: { fontSize: 14, color: '#334155', marginBottom: 6 },
-  modalActions: { flexDirection: 'row', gap: 10, marginTop: 16 },
-  actionBtn: { flex: 1, paddingVertical: 11, borderRadius: 10, alignItems: 'center' },
-  cancelBtn: { backgroundColor: '#F1F5F9' },
-  cancelBtnText: { color: '#334155', fontWeight: '700' },
-  saveBtn: { backgroundColor: '#2563EB' },
-  saveBtnText: { color: '#FFFFFF', fontWeight: '700' },
-  deleteBtn: { backgroundColor: '#FEE2E2' },
-  deleteBtnText: { color: '#DC2626', fontWeight: '700' },
+  errorText: { color: '#DC2626', fontSize: 12, fontWeight: '600', marginBottom: 8 },
+  infoText: { color: '#15803D', fontSize: 12, fontWeight: '600', marginBottom: 8 },
 });
