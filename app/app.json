@@ -3,13 +3,13 @@
     "name": "Garanti & Bütçe",
     "slug": "garanti",
     "owner": "garanti-butce",
-    "version": "1.0.2",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png.png",
     "userInterfaceStyle": "light",
     "android": {
       "package": "com.ibrahim.garantibutce",
-      "versionCode": 3,
+      "versionCode": 4,
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.POST_NOTIFICATIONS"
