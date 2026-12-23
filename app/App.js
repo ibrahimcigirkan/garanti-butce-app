@@ -9,6 +9,7 @@ import {
   Modal,
   ScrollView,
   Image,
+  ImageBackground,
   StyleSheet,
   StatusBar,
   Platform,
@@ -1628,7 +1629,11 @@ export default function App() {
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="light-content" backgroundColor="#1E3A8A" translucent />
-      <View style={styles.container}>
+      <ImageBackground
+        source={require('./assets/bg_ana_ekran.jpg')}
+        style={styles.containerBg}
+        resizeMode="cover"
+      >
         {/* Uzun Lacivert-Mavi Üst Banner */}
         <View style={styles.heroBanner}>
           <View style={styles.heroGlowRight} />
@@ -2005,7 +2010,7 @@ export default function App() {
             );
           })}
         </View>
-      </View>
+      </ImageBackground>
 
       {/* --- EKLE / DÜZENLE MODALI --- */}
       <Modal visible={addModalVisible} animationType="slide" transparent>
@@ -2438,6 +2443,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#0F172A' },
   centerBox: { justifyContent: 'center', alignItems: 'center' },
   container: { flex: 1, backgroundColor: '#EEF2F7' },
+  containerBg: { flex: 1, backgroundColor: '#EAF3FF' },
 
   // --- Auth Screen (Rich Navy/Blue) ---
   authSafe: { flex: 1, backgroundColor: '#0F172A' },
@@ -2641,7 +2647,7 @@ const styles = StyleSheet.create({
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
     borderRadius: 14,
     paddingHorizontal: 12,
     marginBottom: 10,
@@ -2650,7 +2656,7 @@ const styles = StyleSheet.create({
   },
   searchInput: { flex: 1, paddingVertical: 10, fontSize: 14, color: '#0F172A' },
   chip: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
     borderWidth: 1,
     borderColor: '#CBD5E1',
     paddingHorizontal: 14,
@@ -2677,7 +2683,7 @@ const styles = StyleSheet.create({
 
   // --- Cards ---
   card: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
     borderRadius: 18,
     padding: 14,
     marginBottom: 10,
@@ -2758,13 +2764,13 @@ const styles = StyleSheet.create({
 
   // --- Empty State Card ---
   emptyCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: 'rgba(255, 255, 255, 0.90)',
     borderRadius: 22,
     padding: 28,
     alignItems: 'center',
     marginTop: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.95)',
     elevation: 2,
   },
   emptyIconCircle: {
