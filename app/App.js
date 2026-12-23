@@ -21,11 +21,15 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
 import * as Sharing from 'expo-sharing';
 import * as Print from 'expo-print';
+import * as WebBrowser from 'expo-web-browser';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from './supabase';
 import { AdBanner, maybeShowInterstitial } from './ads';
 
+WebBrowser.maybeCompleteAuthSession();
+
 const PRIVACY_URL = 'https://ibrahimcigirkan.github.io/garanti-butce-gizlilik/';
+const GOOGLE_REDIRECT_URL = 'garantibutce://auth/callback';
 
 const CURRENCIES = [
   { code: 'TRY', symbol: '₺', label: 'TL (₺)' },
@@ -764,12 +768,70 @@ export default function App() {
     );
   }
 
-  function handleGoogleSoon() {
-    Alert.alert(
-      'Google ile Giriş Yap',
-      'Google ile hızlı giriş özelliği yakında eklenecektir. Şimdilik e-posta ile ücretsiz hesap oluşturabilir veya üye olmadan devam edebilirsiniz.',
-      [{ text: 'Tamam' }]
-    );
+  async function handleGoogleLogin() {
+    try {
+      setAuthBusy(true);
+      setAuthError('');
+      setAuthInfo('');
+
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: GOOGLE_REDIRECT_URL,
+          skipBrowserRedirect: true,
+        },
+      });
+      if (error || !data?.url) {
+        setAuthError(translateAuthError(error?.message || 'Google giriş başlatılamadı.'));
+        return;
+      }
+
+      const result = await WebBrowser.openAuthSessionAsync(data.url, GOOGLE_REDIRECT_URL);
+      if (result.type === 'success' && result.url) {
+        const urlStr = result.url;
+        const hashPart = urlStr.includes('#') ? urlStr.split('#')[1] : '';
+        const queryPart = urlStr.includes('?') ? urlStr.split('?')[1].split('#')[0] : '';
+        const hashParams = new URLSearchParams(hashPart);
+        const queryParams = new URLSearchParams(queryPart);
+
+        const accessToken = hashParams.get('access_token') || queryParams.get('access_token');
+        const refreshToken = hashParams.get('refresh_token') || queryParams.get('refresh_token');
+        const codeParam = queryParams.get('code') || hashParams.get('code');
+        const errDesc = queryParams.get('error_description') || hashParams.get('error_description');
+
+        if (errDesc) {
+          setAuthError(decodeURIComponent(errDesc));
+          return;
+        }
+
+        if (accessToken && refreshToken) {
+          const { error: sessErr } = await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+          if (sessErr) {
+            setAuthError(translateAuthError(sessErr.message));
+            return;
+          }
+          setGuestMode(false);
+          setActiveTab('warranty');
+        } else if (codeParam) {
+          const { error: exErr } = await supabase.auth.exchangeCodeForSession(codeParam);
+          if (exErr) {
+            setAuthError(translateAuthError(exErr.message));
+            return;
+          }
+          setGuestMode(false);
+          setActiveTab('warranty');
+        } else {
+          setAuthError('Google oturum bilgisi alınamadı, lütfen tekrar deneyin.');
+        }
+      }
+    } catch (e) {
+      setAuthError('Google ile giriş sırasında bir hata oluştu, lütfen tekrar deneyin.');
+    } finally {
+      setAuthBusy(false);
+    }
   }
 
   function confirmSignOut() {
@@ -1328,7 +1390,7 @@ export default function App() {
               <View style={styles.authDividerLine} />
             </View>
 
-            <TouchableOpacity style={styles.googleBtn} onPress={handleGoogleSoon}>
+            <TouchableOpacity style={[styles.googleBtn, authBusy && { opacity: 0.7 }]} onPress={handleGoogleLogin} disabled={authBusy}>
               <Ionicons name="logo-google" size={18} color="#EA4335" style={{ marginRight: 10 }} />
               <Text style={styles.googleBtnText}>Google ile Giriş Yap</Text>
             </TouchableOpacity>
